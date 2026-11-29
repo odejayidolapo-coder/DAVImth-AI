@@ -203,7 +203,10 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
   }, [user?.userId]);
 
   async function saveStudySession(nextMessages: Message[], options: { completed?: boolean; quizAttempts?: number; bestQuizPercent?: number; silent?: boolean } = {}) {
-    if (!user) return;
+    if (!user?.userId) {
+      setError('Your lesson is not saved because your sign-in session is missing. Sign in again, then retry saving.');
+      return;
+    }
     setStudySaving(true);
     const record = {
       sessionId: activeSessionId, subject, level, topic, messages: nextMessages.slice(-12),
@@ -256,9 +259,18 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         sessionId: record.sessionId,
         userSignedIn: Boolean(user?.userId),
       });
-      // Background autosaves must never replace the tutor's actual response/error.
+      // Keep the exact Supabase failure visible so it can be diagnosed instead of
+      // showing the same generic save message for auth, RLS, network and schema errors.
+      const diagnostic = [
+        failure.code ? '[' + failure.code + ']' : '',
+        failure.message || 'Unknown database error',
+        failure.details || '',
+        failure.hint ? 'Hint: ' + failure.hint : '',
+      ].filter(Boolean).join(' — ');
       if (!options.silent) {
-        setError(failure.message || 'Your lesson could not be saved. Please check your connection and try again.');
+        setError('Lesson was not saved to your account: ' + diagnostic);
+      } else {
+        console.warn('Study Buddy background save diagnostic:', diagnostic);
       }
     } finally { setStudySaving(false); }
   }
