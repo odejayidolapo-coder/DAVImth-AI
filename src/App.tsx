@@ -248,8 +248,18 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       if (!options.silent) setNotice('Your lesson has been saved to your account. You can continue it later.');
     } catch (err) {
       const failure = err as { message?: string; code?: string; details?: string; hint?: string };
-      console.error('Study Buddy save failed', failure);
-      setError(failure.message || 'Your lesson could not be saved. Please check your connection and try again.');
+      console.error('Study Buddy save failed', {
+        message: failure.message,
+        code: failure.code,
+        details: failure.details,
+        hint: failure.hint,
+        sessionId: record.sessionId,
+        userSignedIn: Boolean(user?.userId),
+      });
+      // Background autosaves must never replace the tutor's actual response/error.
+      if (!options.silent) {
+        setError(failure.message || 'Your lesson could not be saved. Please check your connection and try again.');
+      }
     } finally { setStudySaving(false); }
   }
 
