@@ -1,3 +1,4 @@
+// Runs DAVImth chat through the Cloudflare Workers AI binding in Pages Functions.
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
 type ChatImage = { data: string; mimeType: string };
 
