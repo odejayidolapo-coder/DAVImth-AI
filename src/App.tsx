@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import AutonomyCenter from './AutonomyCenter';
 import { api } from './lib/api';
-import { auth } from './lib/supabase';
+import { auth, supabase } from './lib/supabase';
 import { image } from './lib/image';
 import * as pdfjsLib from 'pdfjs-dist';
 import * as mammoth from 'mammoth';
@@ -154,15 +154,10 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    if (!user) { setIsAdmin(false); return; }
-    setAccessLoading(true);
-    api.get('/api/study/access').then(response => {
-      if (!cancelled) setIsAdmin(response.data?.isAdmin === true);
-    }).catch(() => {
-      if (!cancelled) setError('Your study access could not be checked. Please refresh and try again.');
-    }).finally(() => { if (!cancelled) setAccessLoading(false); });
-    return () => { cancelled = true; };
+    // Administrator entitlements remain disabled until a trusted server-side
+    // role source is migrated. Never infer admin access from editable metadata.
+    setIsAdmin(false);
+    setAccessLoading(false);
   }, [user?.userId]);
 
   useEffect(() => {
@@ -173,19 +168,37 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       return;
     }
     setStudySessionsLoading(true);
-    api.get('/api/study/sessions').then(response => {
-      if (cancelled) return;
-      const saved = Array.isArray(response.data?.sessions) ? response.data.sessions as StudySession[] : [];
-      setStudySessions(saved);
-      const summary = response.data?.summary || {};
-      setStudySummary({
-        completedLessons: Number(summary.completedLessons) || 0,
-        quizAttempts: Number(summary.quizAttempts) || 0,
-        bestQuizPercent: Number(summary.bestQuizPercent) || 0,
-      });
-    }).catch(() => {
-      if (!cancelled) setError('Saved lessons could not be loaded. You can still start a new lesson.');
-    }).finally(() => { if (!cancelled) setStudySessionsLoading(false); });
+    supabase.from('study_sessions')
+      .select('id, session_id, subject, level, topic, messages, completed, quiz_attempts, best_quiz_percent, created_at, updated_at')
+      .eq('user_id', user.userId)
+      .order('updated_at', { ascending: false })
+      .limit(30)
+      .then(({ data, error: loadError }) => {
+        if (cancelled) return;
+        if (loadError) throw loadError;
+        const saved: StudySession[] = (data || []).map(row => ({
+          id: row.session_id,
+          subject: row.subject,
+          level: row.level,
+          topic: row.topic,
+          messages: Array.isArray(row.messages) ? row.messages as Message[] : [],
+          completed: row.completed,
+          quizAttempts: row.quiz_attempts,
+          bestQuizPercent: row.best_quiz_percent,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        }));
+        setStudySessions(saved);
+        setStudySummary({
+          completedLessons: saved.filter(item => item.completed).length,
+          quizAttempts: saved.reduce((sum, item) => sum + item.quizAttempts, 0),
+          bestQuizPercent: saved.reduce((best, item) => Math.max(best, item.bestQuizPercent), 0),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setError('Saved lessons could not be loaded. You can still start a new lesson.');
+      })
+      .finally(() => { if (!cancelled) setStudySessionsLoading(false); });
     return () => { cancelled = true; };
   }, [user?.userId]);
 
@@ -199,16 +212,39 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       bestQuizPercent: options.bestQuizPercent ?? sessionBestQuizPercent,
     };
     try {
-      const response = await api.post('/api/study/sessions', record);
-      const saved = response.data?.session as StudySession | undefined;
-      if (saved) {
-        setStudySessions(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30));
-        setStudySummary(current => ({
-          completedLessons: Math.max(current.completedLessons, studySessions.filter(item => item.completed).length + (saved.completed && !studySessions.some(item => item.id === saved.id && item.completed) ? 1 : 0)),
-          quizAttempts: Math.max(current.quizAttempts, studySessions.reduce((sum, item) => sum + item.quizAttempts, 0) + Math.max(0, saved.quizAttempts - (studySessions.find(item => item.id === saved.id)?.quizAttempts || 0))),
-          bestQuizPercent: Math.max(current.bestQuizPercent, saved.bestQuizPercent),
-        }));
-      }
+      const { data: savedRow, error: saveError } = await supabase.from('study_sessions').upsert({
+        user_id: user.userId,
+        session_id: record.sessionId,
+        subject: record.subject,
+        level: record.level,
+        topic: record.topic,
+        messages: record.messages,
+        completed: record.completed,
+        quiz_attempts: record.quizAttempts,
+        best_quiz_percent: record.bestQuizPercent,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,session_id' })
+        .select('session_id, subject, level, topic, messages, completed, quiz_attempts, best_quiz_percent, created_at, updated_at')
+        .single();
+      if (saveError) throw saveError;
+      const saved: StudySession = {
+        id: savedRow.session_id,
+        subject: savedRow.subject,
+        level: savedRow.level,
+        topic: savedRow.topic,
+        messages: Array.isArray(savedRow.messages) ? savedRow.messages as Message[] : [],
+        completed: savedRow.completed,
+        quizAttempts: savedRow.quiz_attempts,
+        bestQuizPercent: savedRow.best_quiz_percent,
+        createdAt: savedRow.created_at,
+        updatedAt: savedRow.updated_at,
+      };
+      setStudySessions(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30));
+      setStudySummary(current => ({
+        completedLessons: Math.max(current.completedLessons, studySessions.filter(item => item.completed).length + (saved.completed && !studySessions.some(item => item.id === saved.id && item.completed) ? 1 : 0)),
+        quizAttempts: Math.max(current.quizAttempts, studySessions.reduce((sum, item) => sum + item.quizAttempts, 0) + Math.max(0, saved.quizAttempts - (studySessions.find(item => item.id === saved.id)?.quizAttempts || 0))),
+        bestQuizPercent: Math.max(current.bestQuizPercent, saved.bestQuizPercent),
+      }));
       if (!options.silent) setNotice('Your lesson has been saved to your account. You can continue it later.');
     } catch (err) {
       const failure = err as { response?: { data?: { error?: string } } };
