@@ -267,11 +267,9 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         failure.details || '',
         failure.hint ? 'Hint: ' + failure.hint : '',
       ].filter(Boolean).join(' — ');
-      if (!options.silent) {
-        setError('Lesson was not saved to your account: ' + diagnostic);
-      } else {
-        console.warn('Study Buddy background save diagnostic:', diagnostic);
-      }
+      // A failed save must always be visible, including automatic saves after
+      // a tutor reply. Previously silent background saves hid the exact error.
+      setError('Lesson was not saved to your account: ' + diagnostic);
     } finally { setStudySaving(false); }
   }
 
