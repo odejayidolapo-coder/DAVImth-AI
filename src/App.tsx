@@ -247,8 +247,9 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       }));
       if (!options.silent) setNotice('Your lesson has been saved to your account. You can continue it later.');
     } catch (err) {
-      const failure = err as { response?: { data?: { error?: string } } };
-      setError(failure.response?.data?.error || 'Your lesson could not be saved. Please try again.');
+      const failure = err as { message?: string; code?: string; details?: string; hint?: string };
+      console.error('Study Buddy save failed', failure);
+      setError(failure.message || 'Your lesson could not be saved. Please check your connection and try again.');
     } finally { setStudySaving(false); }
   }
 
@@ -428,9 +429,12 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         window.speechSynthesis.speak(utterance);
       }
     } catch (err) {
-      const failure = err as { response?: { status?: number; data?: { error?: string } } };
-      setError(failure.response?.data?.error || (failure.response?.status === 429 ? 'The shared AI service is temporarily at its usage limit. Please try again later.' : 'Your tutor could not respond. Please try again.'));
+      const failure = err as { message?: string; response?: { status?: number; data?: { error?: string } } };
+      const tutorError = failure.response?.data?.error || (failure.response?.status === 429 ? 'The shared AI service is temporarily at its usage limit. Please try again later.' : failure.message || 'Your tutor could not respond. Please try again.');
+      console.error('Study Buddy tutor request failed', err);
       await saveStudySession(next, { silent: true });
+      // Saving the learner's question must not hide the actual tutor error.
+      setError(tutorError);
     } finally { setBusy(false); }
   }
 
