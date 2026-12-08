@@ -46,7 +46,12 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     { role: "system", content: DAVIMTH_SYSTEM_PROMPT },
     { role: "system", content: TUTOR_RULES },
     { role: "system", content: "Learner subject: " + String(body.subject || "General learning").slice(0, 100) + ". Level: " + String(body.level || "Beginner").slice(0, 80) + ". Topic: " + String(body.topic || "General").slice(0, 200) + "." },
-    { role: "system", content: "The learner selected " + (typeof body.responseLanguage === "string" ? body.responseLanguage.slice(0, 12) : "auto") + " as their preferred response language. Reply in that language unless they explicitly request a different language. Keep technical terms accurate and explain them simply." },
+    { role: "system", content: (() => {
+      const selected = typeof body.responseLanguage === "string" ? body.responseLanguage.slice(0, 24) : "auto";
+      if (selected === "yo-NG-ijebu") return "The learner selected Ijebu Yoruba. Reply in natural, conversational Ijebu Yoruba, not generic machine-translated or stiff textbook Yoruba. Use familiar Ijebu vocabulary and phrasing only when confident; do not invent dialect words. If a concept is clearer with a technical English term, retain it and explain it naturally in Ijebu Yoruba. If you cannot confidently express a phrase in Ijebu, say so briefly and offer standard Yoruba or English rather than pretending.";
+      const names: Record<string,string> = { "en-NG":"Nigerian English", "en-GB":"British English", "en-US":"American English", "yo-NG":"standard Yoruba", "ig-NG":"Igbo", "ha-NG":"Hausa", "pcm-NG":"Nigerian Pidgin", "fr-FR":"French", "ar-SA":"Arabic", "es-ES":"Spanish", "pt-PT":"Portuguese", "sw-KE":"Swahili", "de-DE":"German", "hi-IN":"Hindi", "zh-CN":"Mandarin Chinese", "ja-JP":"Japanese", "ko-KR":"Korean", "ru-RU":"Russian", "it-IT":"Italian", "tr-TR":"Turkish" };
+      return "The learner selected " + (names[selected] || selected) + " as their preferred response language. Reply fluently and naturally in that language, using native conversational phrasing rather than word-for-word translation. Keep technical terms accurate and explain them simply. If you are not sufficiently confident in the language, be transparent instead of producing garbled language.";
+    })() },
   ];
 
   for (const item of body.messages) {
