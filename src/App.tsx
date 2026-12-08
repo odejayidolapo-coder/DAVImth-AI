@@ -500,6 +500,10 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     setFiles([]);
     setError('');
     setBusy(true);
+    // Persist the learner's question immediately, before waiting for the AI tutor.
+    // This ensures a slow, unavailable, or failed tutor service cannot prevent
+    // the learner's work from being saved to their account.
+    await saveStudySession(next, { silent: true });
     try {
       const response = await api.post('/api/study/tutor', {
         subject, level, topic, messages: next.slice(-12), images, audios,
