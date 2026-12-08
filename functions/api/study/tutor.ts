@@ -75,7 +75,20 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
 
   try {
     const model = imageData ? "@cf/meta/llama-3.2-11b-vision-instruct" : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-    const result = await env.AI.run(model, { messages, max_tokens: 900, temperature: 0.45 });
+    // Workers AI vision needs the image attached to the learner's message.
+    // Merely selecting the vision model does not transmit the image bytes.
+    const modelMessages = imageData
+      ? messages.map((message, index) => index === messages.length - 1
+        ? {
+            ...message,
+            content: [
+              { type: "text", text: message.content + "\\n\\nPlease inspect the attached image and explain what is visible." },
+              { type: "image_url", image_url: { url: imageData } },
+            ],
+          }
+        : message)
+      : messages;
+    const result = await env.AI.run(model, { messages: modelMessages, max_tokens: 900, temperature: 0.45 });
     const reply = result.response || result.result;
     if (typeof reply !== "string" || !reply.trim()) return json({ error: "Your tutor returned an empty answer. Please try again." }, 502);
     return json({ reply: reply.trim() });
