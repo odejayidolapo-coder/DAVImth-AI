@@ -156,6 +156,10 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState('');
   const [speechLanguage, setSpeechLanguage] = useState('en-NG');
+  const [translationTarget, setTranslationTarget] = useState('en');
+  const [lastTranscript, setLastTranscript] = useState('');
+  const [translatedTranscript, setTranslatedTranscript] = useState('');
+  const [translationBusy, setTranslationBusy] = useState(false);
   const [speechRate, setSpeechRate] = useState(0.95);
   const [teacherStyle, setTeacherStyle] = useState('A warm African woman teacher');
   const [teacherImage, setTeacherImage] = useState('');
@@ -568,8 +572,10 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         ? response.data.transcripts.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim())
         : [];
       const transcriptNote = capturedTranscripts.length
-        ? '\n\nTranscript captured from the attached audio/video (speech recognition; may contain errors):\n' + capturedTranscripts.join('\n\n')
+        ? '\n\nOriginal transcript (speech recognition; may contain errors):\n' + capturedTranscripts.join('\n\n')
         : '';
+      setLastTranscript(capturedTranscripts.join('\n\n'));
+      setTranslatedTranscript('');
       const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() + transcriptNote }];
       setMessages(completedMessages);
       await saveStudySession(completedMessages, { silent: true });
@@ -590,6 +596,21 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       // Saving the learner's question must not hide the actual tutor error.
       setError(tutorError);
     } finally { setBusy(false); }
+  }
+
+  async function translateLastTranscript() {
+    if (!lastTranscript || translationBusy) return;
+    setTranslationBusy(true); setError('');
+    try {
+      const names: Record<string,string> = { en:'English', yo:'Yoruba', ig:'Igbo', ha:'Hausa', pcm:'Nigerian Pidgin', fr:'French', ar:'Arabic', es:'Spanish', pt:'Portuguese', sw:'Swahili', de:'German', hi:'Hindi', zh:'Chinese (Mandarin)', ja:'Japanese', ko:'Korean' };
+      const response = await api.post('/api/study/tutor', { subject, level, topic, messages: [{ role:'user', content:'Translate the following transcript into '+(names[translationTarget]||'English')+'. Preserve meaning and speaker intent. Do not summarize or add information. Mark unclear phrases rather than guessing.\\n\\n'+lastTranscript.slice(0,12000) }] });
+      const translated = response.data?.reply;
+      if (typeof translated !== 'string' || !translated.trim()) throw new Error('A translation could not be prepared. Please try again.');
+      setTranslatedTranscript(translated.trim());
+    } catch (err) {
+      const failure = err as { message?:string; response?:{ data?:{ error?:string } } };
+      setError(failure.response?.data?.error || failure.message || 'Translation failed. Please try again.');
+    } finally { setTranslationBusy(false); }
   }
 
   async function generateClassroomVisual(kind: 'teacher' | 'chart') {
@@ -710,7 +731,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           {busy && <div className="study-working"><span className="spinner" /> Your tutor is preparing an explanation…</div>}
           {files.length > 0 && <div className="study-file-list">{files.map((file,index) => <div className="study-file-chip" key={file.name + index}><span>{file.type.startsWith('video/') ? <Video size={14}/> : file.type.startsWith('audio/') ? <Headphones size={14}/> : file.type.startsWith('image/') ? <ImageIcon size={14}/> : <FileText size={14}/>}</span><span>{file.name}</span><button type="button" onClick={() => setFiles(current => current.filter((_,i) => i !== index))} aria-label={'Remove ' + file.name}><X size={13}/></button></div>)}</div>}
           {videoPreviews.length > 0 && <div className="study-video-preview-list">{videoPreviews.map(item => <video key={item.url} src={item.url} controls playsInline aria-label={'Preview ' + item.name} />)}</div>}
-          <form className="study-composer" onSubmit={event => { event.preventDefault(); void sendStudyMessage(); }}>
+           {lastTranscript && <div className="business-panel study-transcript-panel"><div className="panel-heading"><h3>Original transcript</h3><span>Detected automatically</span></div><p className="study-smallprint">The transcript stays in its detected language. Speech recognition can make mistakes.</p><pre style={{whiteSpace:'pre-wrap',fontFamily:'inherit',margin:'10px 0'}}>{lastTranscript}</pre><div className="study-setting-grid"><label>Translate to<select value={translationTarget} onChange={event => { setTranslationTarget(event.target.value); setTranslatedTranscript(''); }}><option value="en">English</option><option value="yo">Yoruba</option><option value="ig">Igbo</option><option value="ha">Hausa</option><option value="pcm">Nigerian Pidgin</option><option value="fr">French</option><option value="ar">Arabic</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="sw">Swahili</option><option value="de">German</option><option value="hi">Hindi</option><option value="zh">Chinese (Mandarin)</option><option value="ja">Japanese</option><option value="ko">Korean</option></select></label><button type="button" className="primary-action" disabled={translationBusy} onClick={() => void translateLastTranscript()}>{translationBusy ? 'Translating…' : 'Translate transcript'}</button></div>{translatedTranscript && <div className="study-translation-result"><strong>Translation</strong><p style={{whiteSpace:'pre-wrap'}}>{translatedTranscript}</p></div>}</div>}<form className="study-composer" onSubmit={event => { event.preventDefault(); void sendStudyMessage(); }}>
             <input id="study-files" type="file" className="hidden-file-input" multiple accept="image/*,video/*,audio/*,.pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={event => { addStudyFiles(event.target.files); event.target.value = ''; }} />
             <textarea value={input} onChange={event => setInput(event.target.value)} placeholder="Ask your tutor anything…" rows={2} maxLength={5000} />
             <div className="study-composer-actions"><label htmlFor="study-files" className="study-attach"><Upload size={16}/> Add video, audio, image or PDF</label><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={16}/> : <Mic size={16}/>} {voiceMode ? 'End voice lesson' : 'Voice conversation'}</button><button className="primary-action" type="submit" disabled={busy || (!input.trim() && !files.length)}><ArrowUp size={16}/> Send</button></div>
