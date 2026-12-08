@@ -28,7 +28,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 
   const length = Number(request.headers.get("content-length") || 0);
-  if (length > 24_000_000) return json({ error: "Your study message is too large. Reduce the attachments and try again." }, 413);
+  if (length > 30_000_000) return json({ error: "Your study message is too large. Reduce the attachments and try again." }, 413);
 
   let body: { subject?: unknown; level?: unknown; topic?: unknown; messages?: unknown; images?: unknown; audios?: unknown };
   try { body = await request.json() as typeof body; }
