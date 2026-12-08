@@ -28,7 +28,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 
   const length = Number(request.headers.get("content-length") || 0);
-  if (length > 12_000_000) return json({ error: "Your study message is too large. Reduce the attachments and try again." }, 413);
+  if (length > 24_000_000) return json({ error: "Your study message is too large. Reduce the attachments and try again." }, 413);
 
   let body: { subject?: unknown; level?: unknown; topic?: unknown; messages?: unknown; images?: unknown; audios?: unknown };
   try { body = await request.json() as typeof body; }
@@ -53,19 +53,19 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
   if (messages[messages.length - 1].role !== "user") return json({ error: "The latest study message must come from the learner." }, 400);
 
-  let imageData: string | undefined;
+  const imageData: string[] = [];
   if (body.images !== undefined) {
-    if (!Array.isArray(body.images) || body.images.length > 1) {
-      return json({ error: "Please attach one image at a time so your tutor can analyse it accurately." }, 400);
+    // One uploaded image plus up to four sampled video frames may be sent together.
+    if (!Array.isArray(body.images) || body.images.length > 5) {
+      return json({ error: "Please attach no more than five images or video frames per message." }, 400);
     }
-    if (body.images.length === 1) {
-      const item = body.images[0];
+    for (const item of body.images) {
       if (!item || typeof item !== "object") return json({ error: "An image attachment is invalid." }, 400);
       const candidate = item as { data?: unknown; mimeType?: unknown };
       if (typeof candidate.data !== "string" || candidate.data.length > 8_000_000 || typeof candidate.mimeType !== "string" || !["image/jpeg", "image/png", "image/webp"].includes(candidate.mimeType)) {
         return json({ error: "Study images must be JPEG, PNG or WebP and within the size limit." }, 400);
       }
-      imageData = `data:${candidate.mimeType};base64,${candidate.data}`;
+      imageData.push(`data:${candidate.mimeType};base64,${candidate.data}`);
     }
   }
 
@@ -74,16 +74,15 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 
   try {
-    const model = imageData ? "@cf/meta/llama-3.2-11b-vision-instruct" : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-    // Workers AI vision needs the image attached to the learner's message.
-    // Merely selecting the vision model does not transmit the image bytes.
-    const modelMessages = imageData
+    const model = imageData.length ? "@cf/meta/llama-3.2-11b-vision-instruct" : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+    // Attach every uploaded image and sampled video frame to the learner's message.
+    const modelMessages = imageData.length
       ? messages.map((message, index) => index === messages.length - 1
         ? {
             ...message,
             content: [
-              { type: "text", text: message.content + "\\n\\nPlease inspect the attached image and explain what is visible." },
-              { type: "image_url", image_url: { url: imageData } },
+              { type: "text", text: message.content + "\\n\\nPlease inspect the attached image(s) or video frames and explain what is visible." },
+              ...imageData.map(url => ({ type: "image_url", image_url: { url } })),
             ],
           }
         : message)
