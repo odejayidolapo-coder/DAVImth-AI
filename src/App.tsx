@@ -480,9 +480,8 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           audios.push({ data: await fileAsBase64(file), mimeType: file.type || 'audio/webm' });
           content += (content ? '\n\n' : '') + '[Attached voice recording: ' + file.name + ']';
         } else if (file.type.startsWith('video/')) {
-          const availableFrames = Math.min(4, 5 - images.length);
-          if (availableFrames < 1) throw new Error('Attach fewer images so the tutor can also inspect your video.');
-          const frames = await extractStudyVideoFrames(file, availableFrames);
+          // Sample each attached video independently; no fixed total attachment-count cap.
+          const frames = await extractStudyVideoFrames(file, 4);
           frames.forEach(frame => images.push({ data: frame.data, mimeType: frame.mimeType }));
           content += (content ? '\n\n' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + '. The video audio track is not extracted; attach a separate audio recording if you need the speech analysed.]';
         } else {
@@ -610,7 +609,15 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       if (file.size > limit * 1024 * 1024) { setError(file.name + ' is too large. Limit: ' + limit + ' MB.'); continue; }
       accepted.push(file);
     }
-    setFiles(current => [...current, ...accepted].slice(0, 5));
+    setFiles(current => {
+      const combined = [...current, ...accepted];
+      const totalBytes = combined.reduce((sum, file) => sum + file.size, 0);
+      if (totalBytes > 20 * 1024 * 1024) {
+        setError('Attachments together must stay within 20 MB per message. You can send the remaining files in another message.');
+        return current;
+      }
+      return combined;
+    });
   }
 
   function clearStudy() {
