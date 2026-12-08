@@ -65,7 +65,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
       if (typeof candidate.data !== "string" || candidate.data.length > 8_000_000 || typeof candidate.mimeType !== "string" || !["image/jpeg", "image/png", "image/webp"].includes(candidate.mimeType)) {
         return json({ error: "Study images must be JPEG, PNG or WebP and within the size limit." }, 400);
       }
-      imageData = candidate.data;
+      imageData = `data:${candidate.mimeType};base64,${candidate.data}`;
     }
   }
 
@@ -75,9 +75,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
 
   try {
     const model = imageData ? "@cf/meta/llama-3.2-11b-vision-instruct" : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-    const input: Record<string, unknown> = { messages, max_tokens: 900, temperature: 0.45 };
-    if (imageData) input.image = imageData;
-    const result = await env.AI.run(model, input);
+    const result = await env.AI.run(model, { messages, max_tokens: 900, temperature: 0.45 });
     const reply = result.response || result.result;
     if (typeof reply !== "string" || !reply.trim()) return json({ error: "Your tutor returned an empty answer. Please try again." }, 502);
     return json({ reply: reply.trim() });
