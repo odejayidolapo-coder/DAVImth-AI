@@ -382,6 +382,59 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     setNotice('Quiz result saved: ' + score + '/' + total + ' (' + Math.round((score / total) * 100) + '%).');
   }
 
+  async function extractStudyVideoAudio(file: File): Promise<{ data: string; mimeType: string } | null> {
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'auto';
+    video.playsInline = true;
+    video.muted = false;
+    video.volume = 0;
+    video.src = objectUrl;
+    let stream: MediaStream | null = null;
+    let recorder: MediaRecorder | null = null;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        video.addEventListener('loadedmetadata', () => resolve(), { once: true });
+        video.addEventListener('error', () => reject(new Error('The video soundtrack could not be opened.')), { once: true });
+        video.load();
+      });
+      const capture = (video as HTMLVideoElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream }).captureStream ||
+        (video as HTMLVideoElement & { mozCaptureStream?: () => MediaStream }).mozCaptureStream;
+      if (!capture || typeof MediaRecorder === 'undefined') return null;
+      stream = capture.call(video);
+      const audioTracks = stream.getAudioTracks();
+      if (!audioTracks.length) return null;
+      const audioStream = new MediaStream(audioTracks);
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' :
+        MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      recorder = new MediaRecorder(audioStream, mimeType ? { mimeType } : undefined);
+      const chunks: BlobPart[] = [];
+      const stopped = new Promise<Blob>((resolve, reject) => {
+        recorder!.addEventListener('dataavailable', event => { if (event.data.size) chunks.push(event.data); });
+        recorder!.addEventListener('stop', () => resolve(new Blob(chunks, { type: recorder!.mimeType || 'audio/webm' })), { once: true });
+        recorder!.addEventListener('error', () => reject(new Error('The video soundtrack could not be recorded for analysis.')), { once: true });
+      });
+      recorder.start(1000);
+      await video.play();
+      await new Promise<void>((resolve, reject) => {
+        video.addEventListener('ended', () => resolve(), { once: true });
+        video.addEventListener('error', () => reject(new Error('The video soundtrack stopped unexpectedly.')), { once: true });
+      });
+      if (recorder.state !== 'inactive') recorder.stop();
+      const blob = await stopped;
+      if (!blob.size) return null;
+      if (blob.size > 8 * 1024 * 1024) throw new Error('The extracted video audio is over 8 MB. Use a shorter video or attach a shorter audio clip.');
+      return { data: await fileAsBase64(new File([blob], 'video-audio.webm', { type: blob.type })), mimeType: 'audio/webm' };
+    } finally {
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      stream?.getTracks().forEach(track => track.stop());
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
   async function extractStudyVideoFrames(file: File, maxFrames: number): Promise<Array<{ data: string; mimeType: string; time: number }>> {
     const objectUrl = URL.createObjectURL(file);
     const video = document.createElement('video');
@@ -476,14 +529,16 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           images.push({ data: prepared.data, mimeType: prepared.mimeType });
           content += (content ? '\n\n' : '') + '[Attached image: ' + file.name + ']';
         } else if (file.type.startsWith('audio/')) {
-          if (file.size > 2 * 1024 * 1024) throw new Error('Each audio file must be 2 MB or smaller.');
+          if (file.size > 8 * 1024 * 1024) throw new Error('Each audio file must be 8 MB or smaller.');
           audios.push({ data: await fileAsBase64(file), mimeType: file.type || 'audio/webm' });
-          content += (content ? '\n\n' : '') + '[Attached voice recording: ' + file.name + ']';
+          content += (content ? '\n\n' : '') + '[Attached voice recording: ' + file.name + '. Its speech will be transcribed and used in the explanation.]';
         } else if (file.type.startsWith('video/')) {
-          // Sample each attached video independently; no fixed total attachment-count cap.
+          // Analyse the video visually and extract its soundtrack where the browser supports media capture.
           const frames = await extractStudyVideoFrames(file, 4);
           frames.forEach(frame => images.push({ data: frame.data, mimeType: frame.mimeType }));
-          content += (content ? '\n\n' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + '. The video audio track is not extracted; attach a separate audio recording if you need the speech analysed.]';
+          const soundtrack = await extractStudyVideoAudio(file);
+          if (soundtrack) audios.push(soundtrack);
+          content += (content ? '\n\n' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + (soundtrack ? '. The soundtrack was extracted for speech transcription.' : '. No extractable soundtrack was available in this browser; visual analysis only.') + ']';
         } else {
           content += (content ? '\n\n' : '') + 'Study material: ' + file.name + '\n' + await extractStudyDocument(file);
         }
@@ -605,7 +660,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         file.type === 'application/pdf' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
         ['text/plain', 'text/markdown', 'text/csv'].includes(file.type) || /\.(pdf|docx|txt|md|csv)$/i.test(file.name);
       if (!supported) { setError('Add an image, video, voice recording, PDF, DOCX or text document.'); continue; }
-      const limit = file.type.startsWith('image/') ? 6 : file.type.startsWith('video/') ? 50 : file.type.startsWith('audio/') ? 2 : 10;
+      const limit = file.type.startsWith('image/') ? 6 : file.type.startsWith('video/') ? 50 : file.type.startsWith('audio/') ? 8 : 10;
       if (file.size > limit * 1024 * 1024) { setError(file.name + ' is too large. Limit: ' + limit + ' MB.'); continue; }
       accepted.push(file);
     }
@@ -652,7 +707,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           <form className="study-composer" onSubmit={event => { event.preventDefault(); void sendStudyMessage(); }}>
             <input id="study-files" type="file" className="hidden-file-input" multiple accept="image/*,video/*,audio/*,.pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={event => { addStudyFiles(event.target.files); event.target.value = ''; }} />
             <textarea value={input} onChange={event => setInput(event.target.value)} placeholder="Ask your tutor anything…" rows={2} maxLength={5000} />
-            <div className="study-composer-actions"><label htmlFor="study-files" className="study-attach"><Upload size={16}/> Add video, voice, image or PDF</label><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={16}/> : <Mic size={16}/>} {voiceMode ? 'End voice lesson' : 'Voice conversation'}</button><button className="primary-action" type="submit" disabled={busy || (!input.trim() && !files.length)}><ArrowUp size={16}/> Send</button></div>
+            <div className="study-composer-actions"><label htmlFor="study-files" className="study-attach"><Upload size={16}/> Add video, audio, image or PDF</label><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={16}/> : <Mic size={16}/>} {voiceMode ? 'End voice lesson' : 'Voice conversation'}</button><button className="primary-action" type="submit" disabled={busy || (!input.trim() && !files.length)}><ArrowUp size={16}/> Send</button></div>
           </form>
           {listening && <p className="study-listening"><span className="online-dot"/> Listening… Speak clearly near your microphone.</p>}
           {error && <div className="error-message" role="alert">{error}</div>}
