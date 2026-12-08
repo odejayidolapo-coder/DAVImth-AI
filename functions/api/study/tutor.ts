@@ -34,7 +34,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 30_000_000) return json({ error: "Your study message is too large. Reduce the attachments and try again." }, 413);
 
-  let body: { subject?: unknown; level?: unknown; topic?: unknown; messages?: unknown; images?: unknown; audios?: unknown; audioLanguage?: unknown };
+  let body: { subject?: unknown; level?: unknown; topic?: unknown; messages?: unknown; images?: unknown; audios?: unknown; audioLanguage?: unknown; responseLanguage?: unknown };
   try { body = await request.json() as typeof body; }
   catch { return json({ error: "The study request was not valid JSON." }, 400); }
 
@@ -46,6 +46,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     { role: "system", content: DAVIMTH_SYSTEM_PROMPT },
     { role: "system", content: TUTOR_RULES },
     { role: "system", content: "Learner subject: " + String(body.subject || "General learning").slice(0, 100) + ". Level: " + String(body.level || "Beginner").slice(0, 80) + ". Topic: " + String(body.topic || "General").slice(0, 200) + "." },
+    { role: "system", content: "The learner selected " + (typeof body.responseLanguage === "string" ? body.responseLanguage.slice(0, 12) : "auto") + " as their preferred response language. Reply in that language unless they explicitly request a different language. Keep technical terms accurate and explain them simply." },
   ];
 
   for (const item of body.messages) {
