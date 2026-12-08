@@ -98,11 +98,8 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     for (let index = 0; index < audioInputs.length; index += 1) {
       failingStage = "audio recording " + (index + 1) + " transcription";
       const encoded = audioInputs[index].data;
-      const binary = atob(encoded);
-      const audioBytes = new Uint8Array(binary.length);
-      for (let byteIndex = 0; byteIndex < binary.length; byteIndex += 1) audioBytes[byteIndex] = binary.charCodeAt(byteIndex);
       const transcription = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
-        audio: audioBytes,
+        audio: encoded,
         task: "transcribe",
         vad_filter: true,
       });
