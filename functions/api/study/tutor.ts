@@ -1,3 +1,5 @@
+import { DAVIMTH_SYSTEM_PROMPT } from "../chat";
+
 type TutorMessage = { role: "user" | "assistant"; content: string };
 type TutorImage = { data: string; mimeType: string };
 type WorkersAI = {
@@ -41,6 +43,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+    { role: "system", content: DAVIMTH_SYSTEM_PROMPT },
     { role: "system", content: TUTOR_RULES },
     { role: "system", content: "Learner subject: " + String(body.subject || "General learning").slice(0, 100) + ". Level: " + String(body.level || "Beginner").slice(0, 80) + ". Topic: " + String(body.topic || "General").slice(0, 200) + "." },
   ];
@@ -165,7 +168,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
       const finalResult = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
         messages: combinedMessages,
         max_tokens: 900,
-        temperature: 0.45,
+        temperature: 0.55,
       });
       const finalReply = finalResult.response || finalResult.result;
       if (typeof finalReply !== "string" || !finalReply.trim()) {
