@@ -55,15 +55,18 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
 
   const imageData: string[] = [];
   if (body.images !== undefined) {
-    // One uploaded image plus up to four sampled video frames may be sent together.
-    if (!Array.isArray(body.images) || body.images.length > 5) {
-      return json({ error: "Please attach no more than five images or video frames per message." }, 400);
-    }
+    // No arbitrary attachment-count limit; protect the request with a combined payload cap.
+    if (!Array.isArray(body.images)) return json({ error: "The image attachments are invalid." }, 400);
+    let totalImageBytes = 0;
     for (const item of body.images) {
       if (!item || typeof item !== "object") return json({ error: "An image attachment is invalid." }, 400);
       const candidate = item as { data?: unknown; mimeType?: unknown };
-      if (typeof candidate.data !== "string" || candidate.data.length > 8_000_000 || typeof candidate.mimeType !== "string" || !["image/jpeg", "image/png", "image/webp"].includes(candidate.mimeType)) {
-        return json({ error: "Study images must be JPEG, PNG or WebP and within the size limit." }, 400);
+      if (typeof candidate.data !== "string" || typeof candidate.mimeType !== "string" || !["image/jpeg", "image/png", "image/webp"].includes(candidate.mimeType)) {
+        return json({ error: "Study images must be JPEG, PNG or WebP." }, 400);
+      }
+      totalImageBytes += Math.floor(candidate.data.length * 3 / 4);
+      if (totalImageBytes > 18 * 1024 * 1024) {
+        return json({ error: "Attachments together exceed the 18 MB image-data limit. Send the remaining files in another message." }, 413);
       }
       imageData.push(`data:${candidate.mimeType};base64,${candidate.data}`);
     }
