@@ -30,7 +30,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 30_000_000) return json({ error: "Your study message is too large. Reduce the attachments and try again." }, 413);
 
-  let body: { subject?: unknown; level?: unknown; topic?: unknown; messages?: unknown; images?: unknown; audios?: unknown };
+  let body: { subject?: unknown; level?: unknown; topic?: unknown; messages?: unknown; images?: unknown; audios?: unknown; audioLanguage?: unknown };
   try { body = await request.json() as typeof body; }
   catch { return json({ error: "The study request was not valid JSON." }, 400); }
 
@@ -89,6 +89,9 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     }
   }
 
+  const requestedAudioLanguage = typeof body.audioLanguage === "string" ? body.audioLanguage.slice(0, 12) : "auto";
+  const languageCode = requestedAudioLanguage === "auto" ? "" : requestedAudioLanguage.split("-")[0].toLowerCase();
+  const whisperLanguage = /^[a-z]{2}$/.test(languageCode) ? languageCode : "";
   let failingStage = audioInputs.length ? "audio transcription" : imageData.length ? "video/image frame analysis" : "text tutoring";
   let currentFrame = 0;
   try {
@@ -101,7 +104,10 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
       const transcription = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
         audio: encoded,
         task: "transcribe",
-        vad_filter: true,
+        ...(whisperLanguage ? { language: whisperLanguage } : {}),
+        // Keep music and quieter speech in the input; VAD can remove sung or soft vocals.
+        vad_filter: false,
+        condition_on_previous_text: false,
       });
       const transcript = transcription.text || transcription.transcription_info?.text || transcription.response || transcription.result;
       if (typeof transcript !== "string" || !transcript.trim()) {
