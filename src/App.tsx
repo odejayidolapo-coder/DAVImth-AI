@@ -712,7 +712,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           {listening && <p className="study-listening"><span className="online-dot"/> Listening… Speak clearly near your microphone.</p>}
           {error && <div className="error-message" role="alert">{error}</div>}
           {notice && <p className="study-notice">{notice}</p>}
-          <p className="study-smallprint">Images, readable PDFs, Word and text documents can be shared with your tutor. Videos are analysed from a few sampled frames; the video's audio track is not extracted, so attach a voice recording separately for speech analysis. Voice conversation uses your browser microphone and spoken replies. Lessons and progress are saved to your account.</p>
+          <p className="study-smallprint">Images, readable PDFs, Word and text documents can be shared with your tutor. Videos are analysed from a few sampled frames, and DAVImth tries to extract the soundtrack for speech transcription. Audio extraction depends on browser support; if it is unavailable, attach a separate voice recording. Speech recognition may miss words or capture only background audio. Voice conversation uses your browser microphone and spoken replies. Lessons and progress are saved to your account.</p>
         </div>
       </div>
       <aside className="study-side">
