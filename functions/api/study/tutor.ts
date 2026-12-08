@@ -77,23 +77,66 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 
   try {
-    const model = imageData.length ? "@cf/meta/llama-3.2-11b-vision-instruct" : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-    // Attach every uploaded image and sampled video frame to the learner's message.
-    const modelMessages = imageData.length
-      ? messages.map((message, index) => index === messages.length - 1
+    let reply: string;
+    if (imageData.length) {
+      // Analyse a small batch at a time so large multi-image/video uploads do not
+      // become one oversized vision request. No arbitrary file-count cap is used.
+      const batchSize = 2;
+      const visualNotes: string[] = [];
+      for (let offset = 0; offset < imageData.length; offset += batchSize) {
+        const batch = imageData.slice(offset, offset + batchSize);
+        const batchNumber = Math.floor(offset / batchSize) + 1;
+        const modelMessages = messages.map((message, index) => index === messages.length - 1
+          ? {
+              ...message,
+              content: [
+                { type: "text", text: message.content + "\n\nInspect these attached image(s) or sampled video frames. Describe only what is visible and note any uncertainty. This is visual batch " + batchNumber + "." },
+                ...batch.map(url => ({ type: "image_url", image_url: { url } })),
+              ],
+            }
+          : message);
+        const visionResult = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+          messages: modelMessages,
+          max_tokens: 500,
+          temperature: 0.25,
+        });
+        const note = visionResult.response || visionResult.result;
+        if (typeof note !== "string" || !note.trim()) {
+          return json({ error: "Your tutor could not read attachment batch " + batchNumber + ". Your question and lesson are saved; try sending fewer or smaller attachments." }, 502);
+        }
+        visualNotes.push("Attachment batch " + batchNumber + ": " + note.trim().slice(0, 2500));
+      }
+
+      // The text tutor combines the learner's question with the visual notes.
+      const combinedMessages = messages.map((message, index) => index === messages.length - 1
         ? {
             ...message,
-            content: [
-              { type: "text", text: message.content + "\\n\\nPlease inspect the attached image(s) or video frames and explain what is visible." },
-              ...imageData.map(url => ({ type: "image_url", image_url: { url } })),
-            ],
+            content: message.content + "\n\nVisual analysis of the attached study materials:\n" + visualNotes.join("\n\n") +
+              "\n\nNow answer the learner's question using these observations. If the materials are unclear, say so rather than guessing.",
           }
-        : message)
-      : messages;
-    const result = await env.AI.run(model, { messages: modelMessages, max_tokens: 900, temperature: 0.45 });
-    const reply = result.response || result.result;
-    if (typeof reply !== "string" || !reply.trim()) return json({ error: "Your tutor returned an empty answer. Please try again." }, 502);
-    return json({ reply: reply.trim() });
+        : message);
+      const finalResult = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages: combinedMessages,
+        max_tokens: 900,
+        temperature: 0.45,
+      });
+      const finalReply = finalResult.response || finalResult.result;
+      if (typeof finalReply !== "string" || !finalReply.trim()) {
+        return json({ error: "Your tutor analysed the attachments but could not prepare the final explanation. Your lesson is saved; please retry." }, 502);
+      }
+      reply = finalReply.trim();
+    } else {
+      const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages,
+        max_tokens: 900,
+        temperature: 0.45,
+      });
+      const textReply = result.response || result.result;
+      if (typeof textReply !== "string" || !textReply.trim()) return json({ error: "Your tutor returned an empty answer. Please try again." }, 502);
+      reply = textReply.trim();
+    }
+    return json({ reply });
+
   } catch (error) {
     console.error("DAVImth Study Buddy Workers AI request failed", error);
     return json({ error: "Your tutor could not analyse this image right now. Please try again shortly. If this is the first image request, the model may still need its licence agreement accepted in Cloudflare." }, 503);
