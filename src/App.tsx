@@ -579,14 +579,43 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() + transcriptNote }];
       setMessages(completedMessages);
       await saveStudySession(completedMessages, { silent: true });
-      if (voiceModeRef.current && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(reply.trim());
-        utterance.lang = speechLanguage;
-        utterance.rate = speechRate;
-        utterance.voice = availableVoices.find(voice => voice.voiceURI === selectedVoice) || null;
-        utterance.onend = () => { if (voiceModeRef.current) startStudyVoice(); };
-        window.speechSynthesis.speak(utterance);
+      if (voiceModeRef.current) {
+        // Prefer DAVIMTH's server-side ElevenLabs voice when configured. If the
+        // preview has no ElevenLabs secret or the language is unsupported, use
+        // the learner's device voice without interrupting the lesson.
+        let usedElevenLabs = false;
+        try {
+          const speech = await api.post('/api/study/speech', {
+            text: reply.trim(),
+            language: speechLanguage,
+            dialect: speechLanguage === 'yo-NG-ijebu' ? 'ijebu' : 'standard',
+          }, { responseType: 'blob' });
+          if (speech.data instanceof Blob && speech.data.size > 0) {
+            const audioUrl = URL.createObjectURL(speech.data);
+            const audio = new Audio(audioUrl);
+            audio.onended = () => {
+              URL.revokeObjectURL(audioUrl);
+              if (voiceModeRef.current) startStudyVoice();
+            };
+            audio.onerror = () => {
+              URL.revokeObjectURL(audioUrl);
+              if (voiceModeRef.current) startStudyVoice();
+            };
+            await audio.play();
+            usedElevenLabs = true;
+          }
+        } catch (speechError) {
+          console.info('ElevenLabs speech unavailable; using device speech voice.', speechError);
+        }
+        if (!usedElevenLabs && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(reply.trim());
+          utterance.lang = speechLanguage.startsWith('yo-') ? 'yo-NG' : speechLanguage;
+          utterance.rate = speechRate;
+          utterance.voice = availableVoices.find(voice => voice.voiceURI === selectedVoice) || null;
+          utterance.onend = () => { if (voiceModeRef.current) startStudyVoice(); };
+          window.speechSynthesis.speak(utterance);
+        }
       }
     } catch (err) {
       const failure = err as { message?: string; response?: { status?: number; data?: { error?: string } } };
@@ -734,7 +763,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
            {lastTranscript && <div className="business-panel study-transcript-panel"><div className="panel-heading"><h3>Original transcript</h3><span>Detected automatically</span></div><p className="study-smallprint">The transcript stays in its detected language. Speech recognition can make mistakes.</p><pre style={{whiteSpace:'pre-wrap',fontFamily:'inherit',margin:'10px 0'}}>{lastTranscript}</pre><div className="study-setting-grid"><label>Translate to<select value={translationTarget} onChange={event => { setTranslationTarget(event.target.value); setTranslatedTranscript(''); }}><option value="en">English</option><option value="yo">Yoruba</option><option value="ig">Igbo</option><option value="ha">Hausa</option><option value="pcm">Nigerian Pidgin</option><option value="fr">French</option><option value="ar">Arabic</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="sw">Swahili</option><option value="de">German</option><option value="hi">Hindi</option><option value="zh">Chinese (Mandarin)</option><option value="ja">Japanese</option><option value="ko">Korean</option></select></label><button type="button" className="primary-action" disabled={translationBusy} onClick={() => void translateLastTranscript()}>{translationBusy ? 'Translating…' : 'Translate transcript'}</button></div>{translatedTranscript && <div className="study-translation-result"><strong>Translation</strong><p style={{whiteSpace:'pre-wrap'}}>{translatedTranscript}</p></div>}</div>}<form className="study-composer" onSubmit={event => { event.preventDefault(); void sendStudyMessage(); }}>
             <input id="study-files" type="file" className="hidden-file-input" multiple accept="image/*,video/*,audio/*,.pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={event => { addStudyFiles(event.target.files); event.target.value = ''; }} />
             <textarea value={input} onChange={event => setInput(event.target.value)} placeholder="Ask your tutor anything…" rows={2} maxLength={5000} />
-            <div className="study-composer-actions"><label className="composer-tool" title="Choose your Study Buddy language"><span>Language</span><select aria-label="Study Buddy language" value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)} disabled={listening}><option value="en-NG">English (Nigeria)</option><option value="yo-NG">Yoruba</option><option value="ig-NG">Igbo</option><option value="ha-NG">Hausa</option><option value="pcm-NG">Nigerian Pidgin</option><option value="fr-FR">French</option><option value="ar-SA">Arabic</option><option value="es-ES">Spanish</option><option value="pt-PT">Portuguese</option><option value="sw-KE">Swahili</option><option value="de-DE">German</option><option value="hi-IN">Hindi</option><option value="zh-CN">Mandarin</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="ru-RU">Russian</option><option value="it-IT">Italian</option><option value="tr-TR">Turkish</option></select></label><label htmlFor="study-files" className="study-attach"><Upload size={16}/> Add video, audio, image or PDF</label><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={16}/> : <Mic size={16}/>} {voiceMode ? 'End voice lesson' : 'Voice conversation'}</button><button className="primary-action" type="submit" disabled={busy || (!input.trim() && !files.length)}><ArrowUp size={16}/> Send</button></div>
+            <div className="study-composer-actions"><label className="composer-tool" title="Choose your Study Buddy language"><span>Language</span><select aria-label="Study Buddy language" value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)} disabled={listening}><option value="en-NG">English (Nigeria)</option><option value="yo-NG">Yoruba (Standard)</option><option value="yo-NG-ijebu">Yoruba (Ijebu)</option><option value="ig-NG">Igbo</option><option value="ha-NG">Hausa</option><option value="pcm-NG">Nigerian Pidgin</option><option value="fr-FR">French</option><option value="ar-SA">Arabic</option><option value="es-ES">Spanish</option><option value="pt-PT">Portuguese</option><option value="sw-KE">Swahili</option><option value="de-DE">German</option><option value="hi-IN">Hindi</option><option value="zh-CN">Mandarin</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="ru-RU">Russian</option><option value="it-IT">Italian</option><option value="tr-TR">Turkish</option></select></label><label htmlFor="study-files" className="study-attach"><Upload size={16}/> Add video, audio, image or PDF</label><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={16}/> : <Mic size={16}/>} {voiceMode ? 'End voice lesson' : 'Voice conversation'}</button><button className="primary-action" type="submit" disabled={busy || (!input.trim() && !files.length)}><ArrowUp size={16}/> Send</button></div>
           </form>
           {listening && <p className="study-listening"><span className="online-dot"/> Listening… Speak clearly near your microphone.</p>}
           {error && <div className="error-message" role="alert">{error}</div>}
