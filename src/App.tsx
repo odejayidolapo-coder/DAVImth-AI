@@ -564,7 +564,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     await saveStudySession(next, { silent: true });
     try {
       const response = await api.post('/api/study/tutor', {
-        subject, level, topic, messages: next.slice(-12), images, audios,
+        subject, level, topic, messages: next.slice(-12), images, audios, audioLanguage: speechLanguage,
       });
       const reply = response.data?.reply;
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('The tutor returned an empty answer.');
@@ -761,6 +761,7 @@ function App() {
   const [voiceConversation, setVoiceConversation] = useState(false);
   const voiceModeRef = useRef(false);
   const [voiceError, setVoiceError] = useState('');
+  const [voiceInputLanguage, setVoiceInputLanguage] = useState('en-NG');
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -1160,7 +1161,7 @@ function App() {
     const recognition = new Recognition();
     recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.lang = 'en-NG';
+    recognition.lang = voiceInputLanguage;
     recognition.onresult = event => {
       let transcript = '';
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
@@ -1203,7 +1204,7 @@ function App() {
     if (!voiceModeRef.current || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(reply);
-    utterance.lang = 'en-NG';
+    utterance.lang = voiceInputLanguage;
     utterance.rate = 1;
     utterance.onend = () => { if (voiceModeRef.current) startVoiceInput(); };
     window.speechSynthesis.speak(utterance);
@@ -1462,6 +1463,7 @@ function App() {
                 <div className="composer-actions">
                   <label className="composer-tool" htmlFor="davimth-file-picker" title="Upload images or documents"><Paperclip size={18} /><span>Attach</span></label>
                   <label className="composer-tool" htmlFor="davimth-camera-picker" title="Take a photo"><Camera size={18} /><span>Camera</span></label>
+                  <label className="composer-tool" title="Choose the language you are speaking"><span>Language</span><select aria-label="Voice input language" value={voiceInputLanguage} onChange={event => setVoiceInputLanguage(event.target.value)} disabled={listening || voiceConversation}><option value="en-NG">English (Nigeria)</option><option value="yo-NG">Yoruba</option><option value="ig-NG">Igbo</option><option value="ha-NG">Hausa</option><option value="pcm-NG">Nigerian Pidgin</option><option value="fr-FR">French</option><option value="ar-SA">Arabic</option><option value="es-ES">Spanish</option><option value="pt-PT">Portuguese</option><option value="sw-KE">Swahili</option><option value="de-DE">German</option><option value="hi-IN">Hindi</option><option value="zh-CN">Mandarin</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="ru-RU">Russian</option><option value="it-IT">Italian</option><option value="tr-TR">Turkish</option></select></label>
                   <button className={'composer-tool ' + (listening && !voiceConversation ? 'tool-active' : '')} type="button" onClick={listening && !voiceConversation ? stopVoiceInput : startVoiceInput} title={listening ? 'Stop voice typing' : 'Dictate a message'}>{listening && !voiceConversation ? <MicOff size={18} /> : <Mic size={18} />}<span>Voice typing</span></button>
                   <button className={'composer-tool ' + (voiceConversation ? 'tool-active' : '')} type="button" onClick={toggleVoiceConversation} title={voiceConversation ? 'End voice conversation' : 'Start two-way voice conversation'}>{voiceConversation ? <MicOff size={18} /> : <Bot size={18} />}<span>{voiceConversation ? 'End voice chat' : 'Voice chat'}</span></button>
                 </div>
