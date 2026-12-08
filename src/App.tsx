@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import AutonomyCenter from './AutonomyCenter';
 import { api } from './lib/api';
-import { auth } from './lib/supabase';
+import { auth, supabase } from './lib/supabase';
 import { image } from './lib/image';
 import * as pdfjsLib from 'pdfjs-dist';
 import * as mammoth from 'mammoth';
@@ -17,6 +17,33 @@ import {
 
 type Message = { role: 'user' | 'assistant'; content: string };
 type StudySession = { id: string; subject: string; level: string; topic: string; messages: Message[]; completed: boolean; quizAttempts: number; bestQuizPercent: number; createdAt: string; updatedAt: string };
+
+const STUDY_LOCAL_KEY_PREFIX = 'davimth-study-sessions-v1:';
+function readLocalStudySessions(userId: string): StudySession[] {
+  try {
+    const raw = localStorage.getItem(STUDY_LOCAL_KEY_PREFIX + encodeURIComponent(userId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is StudySession =>
+      Boolean(item && typeof item.id === 'string' && typeof item.subject === 'string'
+        && typeof item.level === 'string' && typeof item.topic === 'string'
+        && Array.isArray(item.messages) && typeof item.updatedAt === 'string')
+    ).slice(0, 30);
+  } catch {
+    return [];
+  }
+}
+function writeLocalStudySession(userId: string, session: StudySession) {
+  try {
+    const current = readLocalStudySessions(userId);
+    const next = [session, ...current.filter(item => item.id !== session.id)]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 30);
+    localStorage.setItem(STUDY_LOCAL_KEY_PREFIX + encodeURIComponent(userId), JSON.stringify(next));
+  } catch (error) {
+    console.warn('DAVImth could not update the on-device Study Buddy backup.', error);
+  }
+}
 function createStudySessionId() { return 'study-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
 type SpeechRecognitionResultLike = { isFinal: boolean; 0: { transcript: string } };
 type SpeechRecognitionEventLike = { resultIndex: number; results: ArrayLike<SpeechRecognitionResultLike> };
@@ -154,15 +181,10 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    if (!user) { setIsAdmin(false); return; }
-    setAccessLoading(true);
-    api.get('/api/study/access').then(response => {
-      if (!cancelled) setIsAdmin(response.data?.isAdmin === true);
-    }).catch(() => {
-      if (!cancelled) setError('Your study access could not be checked. Please refresh and try again.');
-    }).finally(() => { if (!cancelled) setAccessLoading(false); });
-    return () => { cancelled = true; };
+    // Administrator entitlements remain disabled until a trusted server-side
+    // role source is migrated. Never infer admin access from editable metadata.
+    setIsAdmin(false);
+    setAccessLoading(false);
   }, [user?.userId]);
 
   useEffect(() => {
@@ -173,24 +195,62 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       return;
     }
     setStudySessionsLoading(true);
-    api.get('/api/study/sessions').then(response => {
-      if (cancelled) return;
-      const saved = Array.isArray(response.data?.sessions) ? response.data.sessions as StudySession[] : [];
-      setStudySessions(saved);
-      const summary = response.data?.summary || {};
-      setStudySummary({
-        completedLessons: Number(summary.completedLessons) || 0,
-        quizAttempts: Number(summary.quizAttempts) || 0,
-        bestQuizPercent: Number(summary.bestQuizPercent) || 0,
-      });
-    }).catch(() => {
-      if (!cancelled) setError('Saved lessons could not be loaded. You can still start a new lesson.');
-    }).finally(() => { if (!cancelled) setStudySessionsLoading(false); });
+    supabase.from('study_sessions')
+      .select('id, session_id, subject, level, topic, messages, completed, quiz_attempts, best_quiz_percent, created_at, updated_at')
+      .eq('user_id', user.userId)
+      .order('updated_at', { ascending: false })
+      .limit(30)
+      .then(({ data, error: loadError }) => {
+        if (cancelled) return;
+        if (loadError) throw loadError;
+        const cloudSessions: StudySession[] = (data || []).map(row => ({
+          id: row.session_id,
+          subject: row.subject,
+          level: row.level,
+          topic: row.topic,
+          messages: Array.isArray(row.messages) ? row.messages as Message[] : [],
+          completed: row.completed,
+          quizAttempts: row.quiz_attempts,
+          bestQuizPercent: row.best_quiz_percent,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        }));
+        // Keep any on-device sessions that have not reached the cloud yet.
+        const localSessions = readLocalStudySessions(user.userId);
+        const saved = [...cloudSessions, ...localSessions.filter(local =>
+          !cloudSessions.some(cloud => cloud.id === local.id)
+        )].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30);
+        setStudySessions(saved);
+        setStudySummary({
+          completedLessons: saved.filter(item => item.completed).length,
+          quizAttempts: saved.reduce((sum, item) => sum + item.quizAttempts, 0),
+          bestQuizPercent: saved.reduce((best, item) => Math.max(best, item.bestQuizPercent), 0),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          const localSessions = readLocalStudySessions(user.userId);
+          setStudySessions(localSessions);
+          setStudySummary({
+            completedLessons: localSessions.filter(item => item.completed).length,
+            quizAttempts: localSessions.reduce((sum, item) => sum + item.quizAttempts, 0),
+            bestQuizPercent: localSessions.reduce((best, item) => Math.max(best, item.bestQuizPercent), 0),
+          });
+          setNotice(localSessions.length
+            ? 'Cloud lesson history is unavailable. Your on-device lesson backup is loaded.'
+            : 'Cloud lesson history is unavailable. New lessons will still be backed up on this device.');
+          if (!localSessions.length) setError('Saved lessons could not be loaded from the cloud. You can still start a lesson safely.');
+        }
+      })
+      .finally(() => { if (!cancelled) setStudySessionsLoading(false); });
     return () => { cancelled = true; };
   }, [user?.userId]);
 
   async function saveStudySession(nextMessages: Message[], options: { completed?: boolean; quizAttempts?: number; bestQuizPercent?: number; silent?: boolean } = {}) {
-    if (!user) return;
+    if (!user?.userId) {
+      setError('Your lesson is not saved because your sign-in session is missing. Sign in again, then retry saving.');
+      return;
+    }
     setStudySaving(true);
     const record = {
       sessionId: activeSessionId, subject, level, topic, messages: nextMessages.slice(-12),
@@ -198,21 +258,88 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       quizAttempts: options.quizAttempts ?? sessionQuizAttempts,
       bestQuizPercent: options.bestQuizPercent ?? sessionBestQuizPercent,
     };
+    const backupTime = new Date().toISOString();
+    const previousBackup = readLocalStudySessions(user.userId).find(item => item.id === record.sessionId);
+    const localBackup: StudySession = {
+      id: record.sessionId,
+      subject: record.subject,
+      level: record.level,
+      topic: record.topic,
+      messages: record.messages,
+      completed: record.completed,
+      quizAttempts: record.quizAttempts,
+      bestQuizPercent: record.bestQuizPercent,
+      createdAt: previousBackup?.createdAt || backupTime,
+      updatedAt: backupTime,
+    };
+    // Write locally first so a network or database error cannot erase the learner's work.
+    writeLocalStudySession(user.userId, localBackup);
     try {
-      const response = await api.post('/api/study/sessions', record);
-      const saved = response.data?.session as StudySession | undefined;
-      if (saved) {
-        setStudySessions(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30));
-        setStudySummary(current => ({
-          completedLessons: Math.max(current.completedLessons, studySessions.filter(item => item.completed).length + (saved.completed && !studySessions.some(item => item.id === saved.id && item.completed) ? 1 : 0)),
-          quizAttempts: Math.max(current.quizAttempts, studySessions.reduce((sum, item) => sum + item.quizAttempts, 0) + Math.max(0, saved.quizAttempts - (studySessions.find(item => item.id === saved.id)?.quizAttempts || 0))),
-          bestQuizPercent: Math.max(current.bestQuizPercent, saved.bestQuizPercent),
-        }));
-      }
+      const { data: savedRow, error: saveError } = await supabase.from('study_sessions').upsert({
+        user_id: user.userId,
+        session_id: record.sessionId,
+        subject: record.subject,
+        level: record.level,
+        topic: record.topic,
+        messages: record.messages,
+        completed: record.completed,
+        quiz_attempts: record.quizAttempts,
+        best_quiz_percent: record.bestQuizPercent,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,session_id' })
+        .select('session_id, subject, level, topic, messages, completed, quiz_attempts, best_quiz_percent, created_at, updated_at')
+        .single();
+      if (saveError) throw saveError;
+      const saved: StudySession = {
+        id: savedRow.session_id,
+        subject: savedRow.subject,
+        level: savedRow.level,
+        topic: savedRow.topic,
+        messages: Array.isArray(savedRow.messages) ? savedRow.messages as Message[] : [],
+        completed: savedRow.completed,
+        quizAttempts: savedRow.quiz_attempts,
+        bestQuizPercent: savedRow.best_quiz_percent,
+        createdAt: savedRow.created_at,
+        updatedAt: savedRow.updated_at,
+      };
+      writeLocalStudySession(user.userId, saved);
+      setStudySessions(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30));
+      setStudySummary(current => ({
+        completedLessons: Math.max(current.completedLessons, studySessions.filter(item => item.completed).length + (saved.completed && !studySessions.some(item => item.id === saved.id && item.completed) ? 1 : 0)),
+        quizAttempts: Math.max(current.quizAttempts, studySessions.reduce((sum, item) => sum + item.quizAttempts, 0) + Math.max(0, saved.quizAttempts - (studySessions.find(item => item.id === saved.id)?.quizAttempts || 0))),
+        bestQuizPercent: Math.max(current.bestQuizPercent, saved.bestQuizPercent),
+      }));
       if (!options.silent) setNotice('Your lesson has been saved to your account. You can continue it later.');
     } catch (err) {
-      const failure = err as { response?: { data?: { error?: string } } };
-      setError(failure.response?.data?.error || 'Your lesson could not be saved. Please try again.');
+      const failure = err as { message?: string; code?: string; details?: string; hint?: string };
+      console.error('Study Buddy save failed', {
+        message: failure.message,
+        code: failure.code,
+        details: failure.details,
+        hint: failure.hint,
+        sessionId: record.sessionId,
+        userSignedIn: Boolean(user?.userId),
+      });
+      // Keep the exact Supabase failure visible so it can be diagnosed instead of
+      // showing the same generic save message for auth, RLS, network and schema errors.
+      const diagnostic = [
+        failure.code ? '[' + failure.code + ']' : '',
+        failure.message || 'Unknown database error',
+        failure.details || '',
+        failure.hint ? 'Hint: ' + failure.hint : '',
+      ].filter(Boolean).join(' — ');
+      // A failed save must always be visible, including automatic saves after
+      // a tutor reply. Previously silent background saves hid the exact error.
+      // The cloud save failed, but the on-device backup was already written above.
+      setStudySessions(current => [localBackup, ...current.filter(item => item.id !== localBackup.id)]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30));
+      setStudySummary(current => ({
+        completedLessons: Math.max(current.completedLessons, localBackup.completed ? 1 : 0),
+        quizAttempts: Math.max(current.quizAttempts, localBackup.quizAttempts),
+        bestQuizPercent: Math.max(current.bestQuizPercent, localBackup.bestQuizPercent),
+      }));
+      setNotice('Your lesson is saved on this device, but could not sync to your DAVImth account. Keep this browser data until cloud sync is restored.');
+      setError('Cloud sync failed: ' + diagnostic);
     } finally { setStudySaving(false); }
   }
 
@@ -373,6 +500,10 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     setFiles([]);
     setError('');
     setBusy(true);
+    // Persist the learner's question immediately, before waiting for the AI tutor.
+    // This ensures a slow, unavailable, or failed tutor service cannot prevent
+    // the learner's work from being saved to their account.
+    await saveStudySession(next, { silent: true });
     try {
       const response = await api.post('/api/study/tutor', {
         subject, level, topic, messages: next.slice(-12), images, audios,
@@ -392,9 +523,12 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         window.speechSynthesis.speak(utterance);
       }
     } catch (err) {
-      const failure = err as { response?: { status?: number; data?: { error?: string } } };
-      setError(failure.response?.data?.error || (failure.response?.status === 429 ? 'The shared AI service is temporarily at its usage limit. Please try again later.' : 'Your tutor could not respond. Please try again.'));
+      const failure = err as { message?: string; response?: { status?: number; data?: { error?: string } } };
+      const tutorError = failure.response?.data?.error || (failure.response?.status === 429 ? 'The shared AI service is temporarily at its usage limit. Please try again later.' : failure.message || 'Your tutor could not respond. Please try again.');
+      console.error('Study Buddy tutor request failed', err);
       await saveStudySession(next, { silent: true });
+      // Saving the learner's question must not hide the actual tutor error.
+      setError(tutorError);
     } finally { setBusy(false); }
   }
 
