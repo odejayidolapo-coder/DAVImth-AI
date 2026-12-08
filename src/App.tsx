@@ -568,7 +568,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         ? response.data.transcripts.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim())
         : [];
       const transcriptNote = capturedTranscripts.length
-        ? '\\n\\nTranscript captured from the attached audio/video (speech recognition; may contain errors):\\n' + capturedTranscripts.join('\\n\\n')
+        ? '\n\nTranscript captured from the attached audio/video (speech recognition; may contain errors):\n' + capturedTranscripts.join('\n\n')
         : '';
       const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() + transcriptNote }];
       setMessages(completedMessages);
