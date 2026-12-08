@@ -564,7 +564,13 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       });
       const reply = response.data?.reply;
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('The tutor returned an empty answer.');
-      const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() }];
+      const capturedTranscripts = Array.isArray(response.data?.transcripts)
+        ? response.data.transcripts.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim())
+        : [];
+      const transcriptNote = capturedTranscripts.length
+        ? '\\n\\nTranscript captured from the attached audio/video (speech recognition; may contain errors):\\n' + capturedTranscripts.join('\\n\\n')
+        : '';
+      const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() + transcriptNote }];
       setMessages(completedMessages);
       await saveStudySession(completedMessages, { silent: true });
       if (voiceModeRef.current && 'speechSynthesis' in window) {
