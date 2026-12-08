@@ -76,16 +76,21 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "Voice recording uploads are not connected yet. Use the microphone conversation button, which turns your speech into text." }, 501);
   }
 
+  let failingStage = imageData.length ? "video/image frame analysis" : "text tutoring";
+  let currentFrame = 0;
   try {
     let reply: string;
     if (imageData.length) {
       // Analyse a small batch at a time so large multi-image/video uploads do not
       // become one oversized vision request. No arbitrary file-count cap is used.
-      const batchSize = 2;
+      // One frame per vision request is more compatible with the model and avoids multi-image payload failures.
+      const batchSize = 1;
       const visualNotes: string[] = [];
       for (let offset = 0; offset < imageData.length; offset += batchSize) {
         const batch = imageData.slice(offset, offset + batchSize);
         const batchNumber = Math.floor(offset / batchSize) + 1;
+        currentFrame = batchNumber;
+        failingStage = "video/image frame " + batchNumber + " of " + imageData.length;
         const modelMessages = messages.map((message, index) => index === messages.length - 1
           ? {
               ...message,
@@ -138,7 +143,10 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ reply });
 
   } catch (error) {
-    console.error("DAVImth Study Buddy Workers AI request failed", error);
-    return json({ error: "Your tutor could not analyse this image right now. Please try again shortly. If this is the first image request, the model may still need its licence agreement accepted in Cloudflare." }, 503);
+    const providerMessage = error instanceof Error ? error.message.slice(0, 350) : "Unknown AI provider error";
+    console.error("DAVImth Study Buddy Workers AI request failed", { stage: failingStage, frame: currentFrame || undefined, error: providerMessage });
+    return json({
+      error: "DAVImth could not analyse " + failingStage + ". " + providerMessage + " Your question and lesson are saved. Please retry; if the message mentions a model licence, accept the Meta licence in Cloudflare.",
+    }, 503);
   }
 }
