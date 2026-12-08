@@ -38,7 +38,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "Send between 1 and 12 study messages." }, 400);
   }
 
-  const messages: Array<{ role: "system" | "user" | "assistant"; content: string | Array<Record<string, unknown>> }> = [
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
     { role: "system", content: TUTOR_RULES },
     { role: "system", content: "Learner subject: " + String(body.subject || "General learning").slice(0, 100) + ". Level: " + String(body.level || "Beginner").slice(0, 80) + ". Topic: " + String(body.topic || "General").slice(0, 200) + "." },
   ];
@@ -53,16 +53,19 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
   if (messages[messages.length - 1].role !== "user") return json({ error: "The latest study message must come from the learner." }, 400);
 
-  const images: TutorImage[] = [];
+  let imageData: string | undefined;
   if (body.images !== undefined) {
-    if (!Array.isArray(body.images) || body.images.length > 5) return json({ error: "Attach up to five images per study message." }, 400);
-    for (const item of body.images) {
+    if (!Array.isArray(body.images) || body.images.length > 1) {
+      return json({ error: "Please attach one image at a time so your tutor can analyse it accurately." }, 400);
+    }
+    if (body.images.length === 1) {
+      const item = body.images[0];
       if (!item || typeof item !== "object") return json({ error: "An image attachment is invalid." }, 400);
       const candidate = item as { data?: unknown; mimeType?: unknown };
       if (typeof candidate.data !== "string" || candidate.data.length > 8_000_000 || typeof candidate.mimeType !== "string" || !["image/jpeg", "image/png", "image/webp"].includes(candidate.mimeType)) {
         return json({ error: "Study images must be JPEG, PNG or WebP and within the size limit." }, 400);
       }
-      images.push({ data: candidate.data, mimeType: candidate.mimeType });
+      imageData = `data:${candidate.mimeType};base64,${candidate.data}`;
     }
   }
 
@@ -70,23 +73,16 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "Voice recording uploads are not connected yet. Use the microphone conversation button, which turns your speech into text." }, 501);
   }
 
-  if (images.length) {
-    const last = messages[messages.length - 1];
-    const text = typeof last.content === "string" ? last.content : "";
-    last.content = [
-      { type: "text", text },
-      ...images.map(item => ({ type: "image_url", image_url: { url: `data:${item.mimeType};base64,${item.data}` } })),
-    ];
-  }
-
   try {
-    const model = images.length ? "@cf/meta/llama-3.2-11b-vision-instruct" : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-    const result = await env.AI.run(model, { messages, max_tokens: 900, temperature: 0.45 });
+    const model = imageData ? "@cf/meta/llama-3.2-11b-vision-instruct" : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+    const input: Record<string, unknown> = { messages, max_tokens: 900, temperature: 0.45 };
+    if (imageData) input.image = imageData;
+    const result = await env.AI.run(model, input);
     const reply = result.response || result.result;
     if (typeof reply !== "string" || !reply.trim()) return json({ error: "Your tutor returned an empty answer. Please try again." }, 502);
     return json({ reply: reply.trim() });
   } catch (error) {
     console.error("DAVImth Study Buddy Workers AI request failed", error);
-    return json({ error: "Your tutor could not answer right now. Please try again shortly." }, 503);
+    return json({ error: "Your tutor could not analyse this image right now. Please try again shortly. If this is the first image request, the model may still need its licence agreement accepted in Cloudflare." }, 503);
   }
 }
