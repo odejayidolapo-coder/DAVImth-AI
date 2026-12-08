@@ -17,6 +17,33 @@ import {
 
 type Message = { role: 'user' | 'assistant'; content: string };
 type StudySession = { id: string; subject: string; level: string; topic: string; messages: Message[]; completed: boolean; quizAttempts: number; bestQuizPercent: number; createdAt: string; updatedAt: string };
+
+const STUDY_LOCAL_KEY_PREFIX = 'davimth-study-sessions-v1:';
+function readLocalStudySessions(userId: string): StudySession[] {
+  try {
+    const raw = localStorage.getItem(STUDY_LOCAL_KEY_PREFIX + encodeURIComponent(userId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is StudySession =>
+      Boolean(item && typeof item.id === 'string' && typeof item.subject === 'string'
+        && typeof item.level === 'string' && typeof item.topic === 'string'
+        && Array.isArray(item.messages) && typeof item.updatedAt === 'string')
+    ).slice(0, 30);
+  } catch {
+    return [];
+  }
+}
+function writeLocalStudySession(userId: string, session: StudySession) {
+  try {
+    const current = readLocalStudySessions(userId);
+    const next = [session, ...current.filter(item => item.id !== session.id)]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 30);
+    localStorage.setItem(STUDY_LOCAL_KEY_PREFIX + encodeURIComponent(userId), JSON.stringify(next));
+  } catch (error) {
+    console.warn('DAVImth could not update the on-device Study Buddy backup.', error);
+  }
+}
 function createStudySessionId() { return 'study-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
 type SpeechRecognitionResultLike = { isFinal: boolean; 0: { transcript: string } };
 type SpeechRecognitionEventLike = { resultIndex: number; results: ArrayLike<SpeechRecognitionResultLike> };
@@ -176,7 +203,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       .then(({ data, error: loadError }) => {
         if (cancelled) return;
         if (loadError) throw loadError;
-        const saved: StudySession[] = (data || []).map(row => ({
+        const cloudSessions: StudySession[] = (data || []).map(row => ({
           id: row.session_id,
           subject: row.subject,
           level: row.level,
@@ -188,6 +215,11 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           createdAt: row.created_at,
           updatedAt: row.updated_at,
         }));
+        // Keep any on-device sessions that have not reached the cloud yet.
+        const localSessions = readLocalStudySessions(user.userId);
+        const saved = [...cloudSessions, ...localSessions.filter(local =>
+          !cloudSessions.some(cloud => cloud.id === local.id)
+        )].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30);
         setStudySessions(saved);
         setStudySummary({
           completedLessons: saved.filter(item => item.completed).length,
@@ -196,7 +228,19 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         });
       })
       .catch(() => {
-        if (!cancelled) setError('Saved lessons could not be loaded. You can still start a new lesson.');
+        if (!cancelled) {
+          const localSessions = readLocalStudySessions(user.userId);
+          setStudySessions(localSessions);
+          setStudySummary({
+            completedLessons: localSessions.filter(item => item.completed).length,
+            quizAttempts: localSessions.reduce((sum, item) => sum + item.quizAttempts, 0),
+            bestQuizPercent: localSessions.reduce((best, item) => Math.max(best, item.bestQuizPercent), 0),
+          });
+          setNotice(localSessions.length
+            ? 'Cloud lesson history is unavailable. Your on-device lesson backup is loaded.'
+            : 'Cloud lesson history is unavailable. New lessons will still be backed up on this device.');
+          if (!localSessions.length) setError('Saved lessons could not be loaded from the cloud. You can still start a lesson safely.');
+        }
       })
       .finally(() => { if (!cancelled) setStudySessionsLoading(false); });
     return () => { cancelled = true; };
@@ -214,6 +258,22 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       quizAttempts: options.quizAttempts ?? sessionQuizAttempts,
       bestQuizPercent: options.bestQuizPercent ?? sessionBestQuizPercent,
     };
+    const backupTime = new Date().toISOString();
+    const previousBackup = readLocalStudySessions(user.userId).find(item => item.id === record.sessionId);
+    const localBackup: StudySession = {
+      id: record.sessionId,
+      subject: record.subject,
+      level: record.level,
+      topic: record.topic,
+      messages: record.messages,
+      completed: record.completed,
+      quizAttempts: record.quizAttempts,
+      bestQuizPercent: record.bestQuizPercent,
+      createdAt: previousBackup?.createdAt || backupTime,
+      updatedAt: backupTime,
+    };
+    // Write locally first so a network or database error cannot erase the learner's work.
+    writeLocalStudySession(user.userId, localBackup);
     try {
       const { data: savedRow, error: saveError } = await supabase.from('study_sessions').upsert({
         user_id: user.userId,
@@ -242,6 +302,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         createdAt: savedRow.created_at,
         updatedAt: savedRow.updated_at,
       };
+      writeLocalStudySession(user.userId, saved);
       setStudySessions(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30));
       setStudySummary(current => ({
         completedLessons: Math.max(current.completedLessons, studySessions.filter(item => item.completed).length + (saved.completed && !studySessions.some(item => item.id === saved.id && item.completed) ? 1 : 0)),
@@ -269,7 +330,16 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       ].filter(Boolean).join(' — ');
       // A failed save must always be visible, including automatic saves after
       // a tutor reply. Previously silent background saves hid the exact error.
-      setError('Lesson was not saved to your account: ' + diagnostic);
+      // The cloud save failed, but the on-device backup was already written above.
+      setStudySessions(current => [localBackup, ...current.filter(item => item.id !== localBackup.id)]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 30));
+      setStudySummary(current => ({
+        completedLessons: Math.max(current.completedLessons, localBackup.completed ? 1 : 0),
+        quizAttempts: Math.max(current.quizAttempts, localBackup.quizAttempts),
+        bestQuizPercent: Math.max(current.bestQuizPercent, localBackup.bestQuizPercent),
+      }));
+      setNotice('Your lesson is saved on this device, but could not sync to your DAVImth account. Keep this browser data until cloud sync is restored.');
+      setError('Cloud sync failed: ' + diagnostic);
     } finally { setStudySaving(false); }
   }
 
