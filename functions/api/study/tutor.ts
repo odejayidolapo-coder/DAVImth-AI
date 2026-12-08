@@ -65,7 +65,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
       if (typeof candidate.data !== "string" || candidate.data.length > 8_000_000 || typeof candidate.mimeType !== "string" || !["image/jpeg", "image/png", "image/webp"].includes(candidate.mimeType)) {
         return json({ error: "Study images must be JPEG, PNG or WebP and within the size limit." }, 400);
       }
-      imageData = `data:${candidate.mimeType};base64,${candidate.data}`;
+      imageData = candidate.data;
     }
   }
 
