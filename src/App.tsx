@@ -156,6 +156,10 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState('');
   const [speechLanguage, setSpeechLanguage] = useState('en-NG');
+  const [translationTarget, setTranslationTarget] = useState('en');
+  const [lastTranscript, setLastTranscript] = useState('');
+  const [translatedTranscript, setTranslatedTranscript] = useState('');
+  const [translationBusy, setTranslationBusy] = useState(false);
   const [speechRate, setSpeechRate] = useState(0.95);
   const [teacherStyle, setTeacherStyle] = useState('A warm African woman teacher');
   const [teacherImage, setTeacherImage] = useState('');
@@ -382,6 +386,59 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     setNotice('Quiz result saved: ' + score + '/' + total + ' (' + Math.round((score / total) * 100) + '%).');
   }
 
+  async function extractStudyVideoAudio(file: File): Promise<{ data: string; mimeType: string } | null> {
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'auto';
+    video.playsInline = true;
+    video.muted = false;
+    video.volume = 0;
+    video.src = objectUrl;
+    let stream: MediaStream | null = null;
+    let recorder: MediaRecorder | null = null;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        video.addEventListener('loadedmetadata', () => resolve(), { once: true });
+        video.addEventListener('error', () => reject(new Error('The video soundtrack could not be opened.')), { once: true });
+        video.load();
+      });
+      const capture = (video as HTMLVideoElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream }).captureStream ||
+        (video as HTMLVideoElement & { mozCaptureStream?: () => MediaStream }).mozCaptureStream;
+      if (!capture || typeof MediaRecorder === 'undefined') return null;
+      stream = capture.call(video);
+      const audioTracks = stream.getAudioTracks();
+      if (!audioTracks.length) return null;
+      const audioStream = new MediaStream(audioTracks);
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' :
+        MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      recorder = new MediaRecorder(audioStream, mimeType ? { mimeType } : undefined);
+      const chunks: BlobPart[] = [];
+      const stopped = new Promise<Blob>((resolve, reject) => {
+        recorder!.addEventListener('dataavailable', event => { if (event.data.size) chunks.push(event.data); });
+        recorder!.addEventListener('stop', () => resolve(new Blob(chunks, { type: recorder!.mimeType || 'audio/webm' })), { once: true });
+        recorder!.addEventListener('error', () => reject(new Error('The video soundtrack could not be recorded for analysis.')), { once: true });
+      });
+      recorder.start(1000);
+      await video.play();
+      await new Promise<void>((resolve, reject) => {
+        video.addEventListener('ended', () => resolve(), { once: true });
+        video.addEventListener('error', () => reject(new Error('The video soundtrack stopped unexpectedly.')), { once: true });
+      });
+      if (recorder.state !== 'inactive') recorder.stop();
+      const blob = await stopped;
+      if (!blob.size) return null;
+      if (blob.size > 8 * 1024 * 1024) throw new Error('The extracted video audio is over 8 MB. Use a shorter video or attach a shorter audio clip.');
+      return { data: await fileAsBase64(new File([blob], 'video-audio.webm', { type: blob.type })), mimeType: 'audio/webm' };
+    } finally {
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      stream?.getTracks().forEach(track => track.stop());
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
   async function extractStudyVideoFrames(file: File, maxFrames: number): Promise<Array<{ data: string; mimeType: string; time: number }>> {
     const objectUrl = URL.createObjectURL(file);
     const video = document.createElement('video');
@@ -476,15 +533,16 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           images.push({ data: prepared.data, mimeType: prepared.mimeType });
           content += (content ? '\n\n' : '') + '[Attached image: ' + file.name + ']';
         } else if (file.type.startsWith('audio/')) {
-          if (file.size > 2 * 1024 * 1024) throw new Error('Each audio file must be 2 MB or smaller.');
+          if (file.size > 8 * 1024 * 1024) throw new Error('Each audio file must be 8 MB or smaller.');
           audios.push({ data: await fileAsBase64(file), mimeType: file.type || 'audio/webm' });
-          content += (content ? '\n\n' : '') + '[Attached voice recording: ' + file.name + ']';
+          content += (content ? '\n\n' : '') + '[Attached voice recording: ' + file.name + '. Its speech will be transcribed and used in the explanation.]';
         } else if (file.type.startsWith('video/')) {
-          const availableFrames = Math.min(4, 5 - images.length);
-          if (availableFrames < 1) throw new Error('Attach fewer images so the tutor can also inspect your video.');
-          const frames = await extractStudyVideoFrames(file, availableFrames);
+          // Analyse the video visually and extract its soundtrack where the browser supports media capture.
+          const frames = await extractStudyVideoFrames(file, 4);
           frames.forEach(frame => images.push({ data: frame.data, mimeType: frame.mimeType }));
-          content += (content ? '\n\n' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + '. The video audio track is not extracted; attach a separate audio recording if you need the speech analysed.]';
+          const soundtrack = await extractStudyVideoAudio(file);
+          if (soundtrack) audios.push(soundtrack);
+          content += (content ? '\n\n' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + (soundtrack ? '. The soundtrack was extracted for speech transcription.' : '. No extractable soundtrack was available in this browser; visual analysis only.') + ']';
         } else {
           content += (content ? '\n\n' : '') + 'Study material: ' + file.name + '\n' + await extractStudyDocument(file);
         }
@@ -506,21 +564,58 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     await saveStudySession(next, { silent: true });
     try {
       const response = await api.post('/api/study/tutor', {
-        subject, level, topic, messages: next.slice(-12), images, audios,
+        subject, level, topic, messages: next.slice(-12), images, audios, audioLanguage: speechLanguage, responseLanguage: speechLanguage,
       });
       const reply = response.data?.reply;
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('The tutor returned an empty answer.');
-      const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() }];
+      const capturedTranscripts = Array.isArray(response.data?.transcripts)
+        ? response.data.transcripts.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim())
+        : [];
+      const transcriptNote = capturedTranscripts.length
+        ? '\n\nOriginal transcript (speech recognition; may contain errors):\n' + capturedTranscripts.join('\n\n')
+        : '';
+      setLastTranscript(capturedTranscripts.join('\n\n'));
+      setTranslatedTranscript('');
+      const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() + transcriptNote }];
       setMessages(completedMessages);
       await saveStudySession(completedMessages, { silent: true });
-      if (voiceModeRef.current && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(reply.trim());
-        utterance.lang = speechLanguage;
-        utterance.rate = speechRate;
-        utterance.voice = availableVoices.find(voice => voice.voiceURI === selectedVoice) || null;
-        utterance.onend = () => { if (voiceModeRef.current) startStudyVoice(); };
-        window.speechSynthesis.speak(utterance);
+      if (voiceModeRef.current) {
+        // Prefer DAVIMTH's server-side ElevenLabs voice when configured. If the
+        // preview has no ElevenLabs secret or the language is unsupported, use
+        // the learner's device voice without interrupting the lesson.
+        let usedElevenLabs = false;
+        try {
+          const speech = await api.post('/api/study/speech', {
+            text: reply.trim(),
+            language: speechLanguage,
+            dialect: speechLanguage === 'yo-NG-ijebu' ? 'ijebu' : 'standard',
+          }, { responseType: 'blob' });
+          if (speech.data instanceof Blob && speech.data.size > 0) {
+            const audioUrl = URL.createObjectURL(speech.data);
+            const audio = new Audio(audioUrl);
+            audio.onended = () => {
+              URL.revokeObjectURL(audioUrl);
+              if (voiceModeRef.current) startStudyVoice();
+            };
+            audio.onerror = () => {
+              URL.revokeObjectURL(audioUrl);
+              if (voiceModeRef.current) startStudyVoice();
+            };
+            await audio.play();
+            usedElevenLabs = true;
+          }
+        } catch (speechError) {
+          console.info('ElevenLabs speech unavailable; using device speech voice.', speechError);
+        }
+        if (!usedElevenLabs && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(reply.trim());
+          utterance.lang = speechLanguage.startsWith('yo-') ? 'yo-NG' : speechLanguage;
+          utterance.rate = speechRate;
+          utterance.voice = availableVoices.find(voice => voice.voiceURI === selectedVoice) || null;
+          utterance.onend = () => { if (voiceModeRef.current) startStudyVoice(); };
+          window.speechSynthesis.speak(utterance);
+        }
       }
     } catch (err) {
       const failure = err as { message?: string; response?: { status?: number; data?: { error?: string } } };
@@ -530,6 +625,21 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       // Saving the learner's question must not hide the actual tutor error.
       setError(tutorError);
     } finally { setBusy(false); }
+  }
+
+  async function translateLastTranscript() {
+    if (!lastTranscript || translationBusy) return;
+    setTranslationBusy(true); setError('');
+    try {
+      const names: Record<string,string> = { en:'English', yo:'Yoruba', ig:'Igbo', ha:'Hausa', pcm:'Nigerian Pidgin', fr:'French', ar:'Arabic', es:'Spanish', pt:'Portuguese', sw:'Swahili', de:'German', hi:'Hindi', zh:'Chinese (Mandarin)', ja:'Japanese', ko:'Korean' };
+      const response = await api.post('/api/study/tutor', { subject, level, topic, messages: [{ role:'user', content:'Translate the following transcript into '+(names[translationTarget]||'English')+'. Preserve meaning and speaker intent. Do not summarize or add information. Mark unclear phrases rather than guessing.\\n\\n'+lastTranscript.slice(0,12000) }] });
+      const translated = response.data?.reply;
+      if (typeof translated !== 'string' || !translated.trim()) throw new Error('A translation could not be prepared. Please try again.');
+      setTranslatedTranscript(translated.trim());
+    } catch (err) {
+      const failure = err as { message?:string; response?:{ data?:{ error?:string } } };
+      setError(failure.response?.data?.error || failure.message || 'Translation failed. Please try again.');
+    } finally { setTranslationBusy(false); }
   }
 
   async function generateClassroomVisual(kind: 'teacher' | 'chart') {
@@ -606,11 +716,19 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         file.type === 'application/pdf' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
         ['text/plain', 'text/markdown', 'text/csv'].includes(file.type) || /\.(pdf|docx|txt|md|csv)$/i.test(file.name);
       if (!supported) { setError('Add an image, video, voice recording, PDF, DOCX or text document.'); continue; }
-      const limit = file.type.startsWith('image/') ? 6 : file.type.startsWith('video/') ? 50 : file.type.startsWith('audio/') ? 2 : 10;
+      const limit = file.type.startsWith('image/') ? 6 : file.type.startsWith('video/') ? 50 : file.type.startsWith('audio/') ? 8 : 10;
       if (file.size > limit * 1024 * 1024) { setError(file.name + ' is too large. Limit: ' + limit + ' MB.'); continue; }
       accepted.push(file);
     }
-    setFiles(current => [...current, ...accepted].slice(0, 5));
+    setFiles(current => {
+      const combined = [...current, ...accepted];
+      const totalBytes = combined.reduce((sum, file) => sum + file.size, 0);
+      if (totalBytes > 20 * 1024 * 1024) {
+        setError('Attachments together must stay within 20 MB per message. You can send the remaining files in another message.');
+        return current;
+      }
+      return combined;
+    });
   }
 
   function clearStudy() {
@@ -642,20 +760,20 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           {busy && <div className="study-working"><span className="spinner" /> Your tutor is preparing an explanation…</div>}
           {files.length > 0 && <div className="study-file-list">{files.map((file,index) => <div className="study-file-chip" key={file.name + index}><span>{file.type.startsWith('video/') ? <Video size={14}/> : file.type.startsWith('audio/') ? <Headphones size={14}/> : file.type.startsWith('image/') ? <ImageIcon size={14}/> : <FileText size={14}/>}</span><span>{file.name}</span><button type="button" onClick={() => setFiles(current => current.filter((_,i) => i !== index))} aria-label={'Remove ' + file.name}><X size={13}/></button></div>)}</div>}
           {videoPreviews.length > 0 && <div className="study-video-preview-list">{videoPreviews.map(item => <video key={item.url} src={item.url} controls playsInline aria-label={'Preview ' + item.name} />)}</div>}
-          <form className="study-composer" onSubmit={event => { event.preventDefault(); void sendStudyMessage(); }}>
+           {lastTranscript && <div className="business-panel study-transcript-panel"><div className="panel-heading"><h3>Original transcript</h3><span>Detected automatically</span></div><p className="study-smallprint">The transcript stays in its detected language. Speech recognition can make mistakes.</p><pre style={{whiteSpace:'pre-wrap',fontFamily:'inherit',margin:'10px 0'}}>{lastTranscript}</pre><div className="study-setting-grid"><label>Translate to<select value={translationTarget} onChange={event => { setTranslationTarget(event.target.value); setTranslatedTranscript(''); }}><option value="en">English</option><option value="yo">Yoruba</option><option value="ig">Igbo</option><option value="ha">Hausa</option><option value="pcm">Nigerian Pidgin</option><option value="fr">French</option><option value="ar">Arabic</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="sw">Swahili</option><option value="de">German</option><option value="hi">Hindi</option><option value="zh">Chinese (Mandarin)</option><option value="ja">Japanese</option><option value="ko">Korean</option></select></label><button type="button" className="primary-action" disabled={translationBusy} onClick={() => void translateLastTranscript()}>{translationBusy ? 'Translating…' : 'Translate transcript'}</button></div>{translatedTranscript && <div className="study-translation-result"><strong>Translation</strong><p style={{whiteSpace:'pre-wrap'}}>{translatedTranscript}</p></div>}</div>}<form className="study-composer" onSubmit={event => { event.preventDefault(); void sendStudyMessage(); }}>
             <input id="study-files" type="file" className="hidden-file-input" multiple accept="image/*,video/*,audio/*,.pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={event => { addStudyFiles(event.target.files); event.target.value = ''; }} />
             <textarea value={input} onChange={event => setInput(event.target.value)} placeholder="Ask your tutor anything…" rows={2} maxLength={5000} />
-            <div className="study-composer-actions"><label htmlFor="study-files" className="study-attach"><Upload size={16}/> Add video, voice, image or PDF</label><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={16}/> : <Mic size={16}/>} {voiceMode ? 'End voice lesson' : 'Voice conversation'}</button><button className="primary-action" type="submit" disabled={busy || (!input.trim() && !files.length)}><ArrowUp size={16}/> Send</button></div>
+            <div className="study-composer-actions"><label className="composer-tool" title="Choose your Study Buddy language"><span>Language</span><select aria-label="Study Buddy language" value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)} disabled={listening}><option value="en-NG">English (Nigeria)</option><option value="yo-NG">Yoruba (Standard)</option><option value="yo-NG-ijebu">Yoruba (Ijebu)</option><option value="ig-NG">Igbo</option><option value="ha-NG">Hausa</option><option value="pcm-NG">Nigerian Pidgin</option><option value="fr-FR">French</option><option value="ar-SA">Arabic</option><option value="es-ES">Spanish</option><option value="pt-PT">Portuguese</option><option value="sw-KE">Swahili</option><option value="de-DE">German</option><option value="hi-IN">Hindi</option><option value="zh-CN">Mandarin</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="ru-RU">Russian</option><option value="it-IT">Italian</option><option value="tr-TR">Turkish</option></select></label><label htmlFor="study-files" className="study-attach"><Upload size={16}/> Add video, audio, image or PDF</label><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={16}/> : <Mic size={16}/>} {voiceMode ? 'End voice lesson' : 'Voice conversation'}</button><button className="primary-action" type="submit" disabled={busy || (!input.trim() && !files.length)}><ArrowUp size={16}/> Send</button></div>
           </form>
           {listening && <p className="study-listening"><span className="online-dot"/> Listening… Speak clearly near your microphone.</p>}
           {error && <div className="error-message" role="alert">{error}</div>}
           {notice && <p className="study-notice">{notice}</p>}
-          <p className="study-smallprint">Images, readable PDFs, Word and text documents can be shared with your tutor. Videos are analysed from a few sampled frames; the video's audio track is not extracted, so attach a voice recording separately for speech analysis. Voice conversation uses your browser microphone and spoken replies. Lessons and progress are saved to your account.</p>
+          <p className="study-smallprint">Images, readable PDFs, Word and text documents can be shared with your tutor. Videos are analysed from a few sampled frames, and DAVImth tries to extract the soundtrack for speech transcription. Audio extraction depends on browser support; if it is unavailable, attach a separate voice recording. Speech recognition may miss words or capture only background audio. Voice conversation uses your browser microphone and spoken replies. Lessons and progress are saved to your account.</p>
         </div>
       </div>
       <aside className="study-side">
         <div className="business-panel study-progress"><h2>Your learning progress</h2><p>Lessons are saved to your account so you can return to them later.</p><div className="study-progress-line"><span>Subject</span><strong>{subject}</strong></div><div className="study-progress-line"><span>Level</span><strong>{level}</strong></div><div className="study-progress-line"><span>Lessons completed</span><strong>{studySummary.completedLessons}</strong></div><div className="study-progress-line"><span>Quiz attempts</span><strong>{studySummary.quizAttempts}</strong></div><div className="study-progress-line"><span>Best quiz score</span><strong>{studySummary.bestQuizPercent}%</strong></div><label className="study-history-select">Saved lessons<select value={studySessions.some(item => item.id === activeSessionId) ? activeSessionId : ''} onChange={event => openStudySession(event.target.value)}><option value="">Choose a saved lesson…</option>{studySessions.map(session => <option key={session.id} value={session.id}>{session.subject} · {session.topic} · {new Date(session.updatedAt).toLocaleDateString()}</option>)}</select></label><p className="study-smallprint">{studySessionsLoading ? 'Loading saved lessons…' : studySaving ? 'Saving your lesson…' : lessonCompleted ? 'This lesson is marked complete.' : 'Your current lesson is ready to continue.'}</p><div className="study-progress-actions"><button type="button" disabled={!messages.length || lessonCompleted || studySaving} onClick={() => void markLessonComplete()}>Mark lesson complete</button></div><div className="study-quiz-record"><strong>Record a quiz result</strong><div><label>Score<input type="number" min="0" max="100" value={quizScore} onChange={event => setQuizScore(event.target.value)} placeholder="e.g. 8" /></label><label>Out of<input type="number" min="1" max="100" value={quizTotal} onChange={event => setQuizTotal(event.target.value)} /></label></div><button type="button" disabled={!messages.length || !quizScore || studySaving} onClick={() => void recordQuizScore()}>Save quiz score</button></div></div>
-                <div className="business-panel study-classroom-card"><div className="panel-heading"><h2><Video size={18}/> Premium AI Classroom</h2>{isAdmin ? <span className="study-admin-tag">UNLOCKED</span> : <span className="study-lock-tag"><LockKeyhole size={12}/> PREMIUM</span>}</div><div className="study-classroom-scene"><div className="study-classroom-board"><span>DAVIMth Virtual Classroom</span><strong>Learn · Practise · Grow</strong><i>✦</i></div><div className="study-classroom-teacher">{teacherImage ? <img className="study-teacher-photo" src={teacherImage} alt="Your AI classroom teacher" /> : <div className="study-teacher-avatar"><GraduationCap size={32}/></div>}<div><strong>AI Teacher</strong><small>{teacherStyle}</small></div></div></div><p>{isAdmin ? 'Your administrator account has free access to the premium classroom preview. The live talking human teacher connection is the next integration stage.' : 'A realistic human-like teacher, interactive whiteboard and live classroom conversation are planned for the premium upgrade.'}</p><button type="button" className="study-classroom-button" onClick={() => setClassroomOpen(value => !value)}>{classroomOpen ? 'Hide classroom details' : isAdmin ? 'Open classroom preview' : 'View premium classroom'}</button>{classroomOpen && <div className="study-classroom-details"><div className="study-live-classroom"><div className="study-live-teacher">{teacherImage ? <img className="study-live-teacher-photo" src={teacherImage} alt="Photorealistic AI teacher portrait" /> : <div className="study-live-avatar"><GraduationCap size={34}/></div>}<div><strong>DAVImth AI Teacher</strong><span>Virtual classroom · {subject}</span><small>{isAdmin ? 'Administrator premium access active' : 'Premium preview'}</small></div></div><div className="study-live-board"><span>CLASS WHITEBOARD</span><strong>{topic || 'Today’s lesson'}</strong><p>Your teacher will explain the topic, show examples and ask you questions one at a time.</p><div className="study-board-lines"><i/><i/><i/></div></div></div><div className="study-classroom-settings"><h3>Make your classroom yours</h3><div className="study-setting-grid"><label>Teacher appearance<select value={teacherStyle} onChange={event => setTeacherStyle(event.target.value)}><option>A warm African woman teacher</option><option>A friendly African man teacher</option><option>A professional woman science teacher</option><option>A professional man technology teacher</option><option>A friendly young university tutor</option></select></label><label>Speaking language<select value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)}><option value="en-NG">English (Nigeria)</option><option value="en-GB">English (United Kingdom)</option><option value="en-US">English (United States)</option><option value="yo-NG">Yoruba</option><option value="fr-FR">French</option></select></label><label>Available speaking voice<select value={selectedVoice} onChange={event => setSelectedVoice(event.target.value)}><option value="">Browser default voice</option>{availableVoices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} · {voice.lang}{voice.default ? ' · Default' : ''}</option>)}</select></label><label>Speaking speed <strong>{speechRate.toFixed(2)}×</strong><input type="range" min="0.7" max="1.25" step="0.05" value={speechRate} onChange={event => setSpeechRate(Number(event.target.value))} /></label></div><p className="study-voice-note">Voice choices depend on the voices installed in the student's browser or device. Some languages may not be available on every phone.</p><div className="study-visual-actions"><button type="button" disabled={teacherImageBusy} onClick={() => void generateClassroomVisual('teacher')}>{teacherImageBusy ? 'Creating teacher portrait…' : 'Create realistic teacher image'}</button><button type="button" disabled={graphicBusy} onClick={() => void generateClassroomVisual('chart')}>{graphicBusy ? 'Creating lesson graphic…' : 'Create AI chart / graphic'}</button></div>{lessonGraphic && <div className="study-generated-graphic"><div><strong>AI lesson graphic</strong><button type="button" onClick={() => setLessonGraphic('')}>Remove</button></div><img src={lessonGraphic} alt={`AI educational chart about ${topic}`} /></div>}</div><p>{isAdmin ? 'Test the classroom lesson and browser voice conversation here. The AI teacher can speak and listen using your selected browser voice. A live photorealistic speaking avatar video still requires a dedicated avatar/video provider.' : 'This is a classroom preview. Premium subscription access is not connected yet.'}</p><div className="study-classroom-actions"><button type="button" className="primary-action" disabled={busy} onClick={() => void sendStudyMessage('Welcome me to the virtual classroom. Teach me ' + topic + ' in ' + subject + ' at ' + level + ' level. Explain on a simple virtual whiteboard, use examples, and ask me one question at a time.')}> <BookOpen size={15}/> Begin classroom lesson</button><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={15}/> : <Mic size={15}/>} {voiceMode ? 'End voice class' : 'Test voice class'}</button></div></div>}</div>
+                <div className="business-panel study-classroom-card"><div className="panel-heading"><h2><Video size={18}/> Premium AI Classroom</h2>{isAdmin ? <span className="study-admin-tag">UNLOCKED</span> : <span className="study-lock-tag"><LockKeyhole size={12}/> PREMIUM</span>}</div><div className="study-classroom-scene"><div className="study-classroom-board"><span>DAVIMth Virtual Classroom</span><strong>Learn · Practise · Grow</strong><i>✦</i></div><div className="study-classroom-teacher">{teacherImage ? <img className="study-teacher-photo" src={teacherImage} alt="Your AI classroom teacher" /> : <div className="study-teacher-avatar"><GraduationCap size={32}/></div>}<div><strong>AI Teacher</strong><small>{teacherStyle}</small></div></div></div><p>{isAdmin ? 'Your administrator account has free access to the premium classroom preview. The live talking human teacher connection is the next integration stage.' : 'A realistic human-like teacher, interactive whiteboard and live classroom conversation are planned for the premium upgrade.'}</p><button type="button" className="study-classroom-button" onClick={() => setClassroomOpen(value => !value)}>{classroomOpen ? 'Hide classroom details' : isAdmin ? 'Open classroom preview' : 'View premium classroom'}</button>{classroomOpen && <div className="study-classroom-details"><div className="study-live-classroom"><div className="study-live-teacher">{teacherImage ? <img className="study-live-teacher-photo" src={teacherImage} alt="Photorealistic AI teacher portrait" /> : <div className="study-live-avatar"><GraduationCap size={34}/></div>}<div><strong>DAVImth AI Teacher</strong><span>Virtual classroom · {subject}</span><small>{isAdmin ? 'Administrator premium access active' : 'Premium preview'}</small></div></div><div className="study-live-board"><span>CLASS WHITEBOARD</span><strong>{topic || 'Today’s lesson'}</strong><p>Your teacher will explain the topic, show examples and ask you questions one at a time.</p><div className="study-board-lines"><i/><i/><i/></div></div></div><div className="study-classroom-settings"><h3>Make your classroom yours</h3><div className="study-setting-grid"><label>Teacher appearance<select value={teacherStyle} onChange={event => setTeacherStyle(event.target.value)}><option>A warm African woman teacher</option><option>A friendly African man teacher</option><option>A professional woman science teacher</option><option>A professional man technology teacher</option><option>A friendly young university tutor</option></select></label><label>Microphone / reply language<select value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)}><option value="en-NG">English (Nigeria)</option><option value="en-GB">English (United Kingdom)</option><option value="en-US">English (United States)</option><option value="yo-NG">Yoruba</option><option value="ig-NG">Igbo</option><option value="ha-NG">Hausa</option><option value="pcm-NG">Nigerian Pidgin</option><option value="fr-FR">French</option><option value="ar-SA">Arabic</option><option value="es-ES">Spanish</option><option value="pt-PT">Portuguese</option><option value="sw-KE">Swahili</option><option value="de-DE">German</option><option value="hi-IN">Hindi</option><option value="zh-CN">Chinese (Mandarin)</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="ru-RU">Russian</option><option value="it-IT">Italian</option><option value="tr-TR">Turkish</option></select></label><label>Available speaking voice<select value={selectedVoice} onChange={event => setSelectedVoice(event.target.value)}><option value="">Browser default voice</option>{availableVoices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} · {voice.lang}{voice.default ? ' · Default' : ''}</option>)}</select></label><label>Speaking speed <strong>{speechRate.toFixed(2)}×</strong><input type="range" min="0.7" max="1.25" step="0.05" value={speechRate} onChange={event => setSpeechRate(Number(event.target.value))} /></label></div><p className="study-voice-note">Uploaded audio and video use multilingual automatic speech detection, so you do not need to select a language before attaching them. The microphone uses the language selected above; browser support varies. Transcription accuracy depends on language, accent, dialect and recording quality. Replies spoken aloud also depend on voices installed on your device.</p><div className="study-visual-actions"><button type="button" disabled={teacherImageBusy} onClick={() => void generateClassroomVisual('teacher')}>{teacherImageBusy ? 'Creating teacher portrait…' : 'Create realistic teacher image'}</button><button type="button" disabled={graphicBusy} onClick={() => void generateClassroomVisual('chart')}>{graphicBusy ? 'Creating lesson graphic…' : 'Create AI chart / graphic'}</button></div>{lessonGraphic && <div className="study-generated-graphic"><div><strong>AI lesson graphic</strong><button type="button" onClick={() => setLessonGraphic('')}>Remove</button></div><img src={lessonGraphic} alt={`AI educational chart about ${topic}`} /></div>}</div><p>{isAdmin ? 'Test the classroom lesson and browser voice conversation here. The AI teacher can speak and listen using your selected browser voice. A live photorealistic speaking avatar video still requires a dedicated avatar/video provider.' : 'This is a classroom preview. Premium subscription access is not connected yet.'}</p><div className="study-classroom-actions"><button type="button" className="primary-action" disabled={busy} onClick={() => void sendStudyMessage('Welcome me to the virtual classroom. Teach me ' + topic + ' in ' + subject + ' at ' + level + ' level. Explain on a simple virtual whiteboard, use examples, and ask me one question at a time.')}> <BookOpen size={15}/> Begin classroom lesson</button><button type="button" className={voiceMode ? 'study-voice active' : 'study-voice'} onClick={toggleStudyVoice}>{voiceMode ? <MicOff size={15}/> : <Mic size={15}/>} {voiceMode ? 'End voice class' : 'Test voice class'}</button></div></div>}</div>
       </aside>
     </div>
     {accessLoading && <p className="study-smallprint">Checking administrator access…</p>}
@@ -672,6 +790,7 @@ function App() {
   const [voiceConversation, setVoiceConversation] = useState(false);
   const voiceModeRef = useRef(false);
   const [voiceError, setVoiceError] = useState('');
+  const [voiceInputLanguage, setVoiceInputLanguage] = useState('en-NG');
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -1071,7 +1190,7 @@ function App() {
     const recognition = new Recognition();
     recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.lang = 'en-NG';
+    recognition.lang = voiceInputLanguage;
     recognition.onresult = event => {
       let transcript = '';
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
@@ -1114,7 +1233,7 @@ function App() {
     if (!voiceModeRef.current || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(reply);
-    utterance.lang = 'en-NG';
+    utterance.lang = voiceInputLanguage;
     utterance.rate = 1;
     utterance.onend = () => { if (voiceModeRef.current) startVoiceInput(); };
     window.speechSynthesis.speak(utterance);
@@ -1373,6 +1492,7 @@ function App() {
                 <div className="composer-actions">
                   <label className="composer-tool" htmlFor="davimth-file-picker" title="Upload images or documents"><Paperclip size={18} /><span>Attach</span></label>
                   <label className="composer-tool" htmlFor="davimth-camera-picker" title="Take a photo"><Camera size={18} /><span>Camera</span></label>
+                  <label className="composer-tool" title="Choose the language you are speaking"><span>Language</span><select aria-label="Voice input language" value={voiceInputLanguage} onChange={event => setVoiceInputLanguage(event.target.value)} disabled={listening || voiceConversation}><option value="en-NG">English (Nigeria)</option><option value="yo-NG">Yoruba</option><option value="ig-NG">Igbo</option><option value="ha-NG">Hausa</option><option value="pcm-NG">Nigerian Pidgin</option><option value="fr-FR">French</option><option value="ar-SA">Arabic</option><option value="es-ES">Spanish</option><option value="pt-PT">Portuguese</option><option value="sw-KE">Swahili</option><option value="de-DE">German</option><option value="hi-IN">Hindi</option><option value="zh-CN">Mandarin</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="ru-RU">Russian</option><option value="it-IT">Italian</option><option value="tr-TR">Turkish</option></select></label>
                   <button className={'composer-tool ' + (listening && !voiceConversation ? 'tool-active' : '')} type="button" onClick={listening && !voiceConversation ? stopVoiceInput : startVoiceInput} title={listening ? 'Stop voice typing' : 'Dictate a message'}>{listening && !voiceConversation ? <MicOff size={18} /> : <Mic size={18} />}<span>Voice typing</span></button>
                   <button className={'composer-tool ' + (voiceConversation ? 'tool-active' : '')} type="button" onClick={toggleVoiceConversation} title={voiceConversation ? 'End voice conversation' : 'Start two-way voice conversation'}>{voiceConversation ? <MicOff size={18} /> : <Bot size={18} />}<span>{voiceConversation ? 'End voice chat' : 'Voice chat'}</span></button>
                 </div>
