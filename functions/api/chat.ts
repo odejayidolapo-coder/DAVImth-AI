@@ -42,7 +42,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 
   const messages: Array<{ role: "user" | "assistant" | "system"; content: string | Array<Record<string, unknown>> }> = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: DAVIMTH_SYSTEM_PROMPT },
   ];
 
   for (const item of body.messages) {
