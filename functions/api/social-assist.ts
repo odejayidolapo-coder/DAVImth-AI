@@ -1,7 +1,90 @@
 type WorkersAI = {
   run: (model: string, input: Record<string, unknown>) => Promise<{ response?: string; result?: string }>;
 };
-type Env = { AI?: WorkersAI };
+type Env = { AI?: WorkersAI; GEMINI_API_KEY?: string; OPENAI_API_KEY?: string };
+
+type GenerationResult = { text: string; provider: "cloudflare" | "gemini" | "openai" };
+
+async function generateWithFallback(
+  env: Env,
+  prompt: string,
+  maxTokens: number,
+  temperature: number,
+): Promise<GenerationResult> {
+  const failures: string[] = [];
+
+  if (env.AI && typeof env.AI.run === "function") {
+    try {
+      const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages: [
+          { role: "system", content: "Follow the requested marketing task exactly. Deliver usable work, preserve factual accuracy, and do not invent facts." },
+          { role: "user", content: prompt },
+        ],
+        max_tokens: maxTokens,
+        temperature,
+      });
+      const text = result.response || result.result;
+      if (typeof text === "string" && text.trim()) return { text: text.trim(), provider: "cloudflare" };
+      throw new Error("Cloudflare Workers AI returned an empty response.");
+    } catch (error) {
+      failures.push("Cloudflare: " + safeProviderError(error));
+    }
+  }
+
+  if (env.GEMINI_API_KEY) {
+    try {
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: "You are DAVImth Advert Studio, a careful senior marketing creative. Follow the user's task exactly. Preserve facts and never invent business claims." }] },
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: maxTokens, temperature },
+        }),
+      });
+      const data = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; error?: { message?: string } };
+      const text = data.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim();
+      if (!response.ok) throw new Error(data.error?.message || `Gemini request failed (HTTP ${response.status}).`);
+      if (!text) throw new Error("Gemini returned an empty response.");
+      return { text, provider: "gemini" };
+    } catch (error) {
+      failures.push("Gemini: " + safeProviderError(error));
+    }
+  }
+
+  if (env.OPENAI_API_KEY) {
+    try {
+      const response = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
+        body: JSON.stringify({
+          model: "gpt-4.1-mini",
+          messages: [
+            { role: "system", content: "You are DAVImth Advert Studio, a careful senior marketing creative. Follow the user's task exactly. Preserve facts and never invent business claims." },
+            { role: "user", content: prompt },
+          ],
+          max_tokens: maxTokens,
+          temperature,
+        }),
+      });
+      const data = await response.json() as { choices?: Array<{ message?: { content?: string } }>; error?: { message?: string } };
+      const text = data.choices?.[0]?.message?.content?.trim();
+      if (!response.ok) throw new Error(data.error?.message || `OpenAI request failed (HTTP ${response.status}).`);
+      if (!text) throw new Error("OpenAI returned an empty response.");
+      return { text, provider: "openai" };
+    } catch (error) {
+      failures.push("OpenAI: " + safeProviderError(error));
+    }
+  }
+
+  const detail = failures.length ? failures.join(" | ") : "No provider credentials are configured for this deployment.";
+  throw new Error(detail.slice(0, 900));
+}
+
+function safeProviderError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/[\\r\\n]+/g, " ").replace(/(key|token|authorization)\\s*[:=]\\s*\\S+/gi, "$1=[redacted]").slice(0, 240);
+}
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -79,8 +162,8 @@ const instructions: Record<Action, string> = {
 
 export async function onRequestPost(context: { request: Request; env: Env }) {
   const { request, env } = context;
-  if (!env.AI || typeof env.AI.run !== "function") {
-    return json({ error: "The DAVImth AI writing service is not enabled in this deployment." }, 503);
+  if ((!env.AI || typeof env.AI.run !== "function") && !env.GEMINI_API_KEY && !env.OPENAI_API_KEY) {
+    return json({ error: "No AI provider is configured. Add GEMINI_API_KEY and OPENAI_API_KEY as encrypted Cloudflare Pages environment secrets." }, 503);
   }
 
   let body: { action?: unknown; platform?: unknown; brief?: unknown; caption?: unknown; feedback?: unknown; language?: unknown; conversation?: unknown };
@@ -155,22 +238,25 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   ].filter(Boolean).join("\n\n");
 
   try {
-    const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
-      messages: [
-        { role: "system", content: "Follow the user's selected marketing task exactly. Deliver usable work, not a paraphrase of the request. Preserve factual accuracy. If asked to revise, revise the content itself." },
-        { role: "user", content: prompt },
-      ],
-      max_tokens: action === "video-plan" ? 2200 : action === "image-concept" ? 900 : action === "chat" ? 1400 : action === "caption" || action === "improve" ? 1200 : 700,
-      temperature: action === "hashtags" || action === "image-concept" ? 0.3 : action === "improve" || action === "format" || action === "chat" ? 0.4 : action === "video-plan" ? 0.35 : 0.55,
-    });
-    const output = result.response || result.result;
-    if (typeof output !== "string" || !output.trim()) {
-      return json({ error: "The AI writer returned an empty result. Please try again." }, 502);
-    }
-    const firstDraft = output.trim();
+    const maxTokens = action === "video-plan" ? 2200 : action === "image-concept" ? 900 : action === "chat" ? 1400 : action === "caption" || action === "improve" ? 1200 : 700;
+    const temperature = action === "hashtags" || action === "image-concept" ? 0.3 : action === "improve" || action === "format" || action === "chat" ? 0.4 : action === "video-plan" ? 0.35 : 0.55;
+    const generated = await generateWithFallback(env, prompt, maxTokens, temperature);
+    const firstDraft = generated.text;
     let cleaned = firstDraft;
+    let proofreadingProvider: GenerationResult["provider"] | undefined;
     try {
-      const proofread = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+      const proofread = await generateWithFallback(env, "Proofread this draft for spelling, grammar, punctuation, diacritics, accents and natural native phrasing. Preserve the language, meaning, structure, formatting, factual claims, names and numbers. Do not translate or add facts. Return only the complete corrected draft.\n\nOutput language: " + (typeof body.language === "string" && body.language.trim() ? body.language.trim() : "Detect and preserve the language already used.") + "\n\nDraft:\n" + firstDraft, action === "video-plan" ? 2400 : action === "image-concept" ? 1000 : action === "chat" ? 1600 : 1400, 0.1);
+      proofreadingProvider = proofread.provider;
+      const corrected = proofread.text;
+      if (typeof corrected === "string" && corrected.trim()) cleaned = corrected.trim();
+    } catch (proofreadError) {
+      console.error("DAVImth proofreading pass failed; keeping original draft", safeProviderError(proofreadError));
+    }
+    const normalized = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (normalized(cleaned) === normalized(body.brief.trim()) || (feedback && normalized(cleaned) === normalized(feedback))) {
+      return json({ error: "The AI did not complete the requested task. Please try again or make your brief more specific." }, 502);
+    }
+    return json({ text: cleaned, provider: generated.provider, proofreadingProvider });
         messages: [
           { role: "system", content: "You are a meticulous multilingual copy editor. Proofread this draft for spelling, grammar, punctuation, diacritics, accents and natural native phrasing. Preserve the language, meaning, structure, formatting, factual claims, names and numbers. Do not translate or add facts. Do not rewrite correct wording unnecessarily. Return only the complete corrected draft. If already correct, return it unchanged." },
           { role: "user", content: "Output language: " + (typeof body.language === "string" && body.language.trim() ? body.language.trim() : "Detect and preserve the language already used.") + "\n\nDraft to proofread:\n" + firstDraft },
