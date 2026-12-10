@@ -505,9 +505,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         const textContent = await page.getTextContent();
         pages.push(textContent.items.map(item => 'str' in item ? item.str : '').join(' '));
       }
-      const result = pages.join('
-
-').trim();
+      const result = pages.join('\\n\\n').trim();
       if (!result) throw new Error('This PDF has no selectable text. Try a clear image of the page.');
       return result.slice(0, 10000);
     }
