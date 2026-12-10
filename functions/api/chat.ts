@@ -30,7 +30,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 12_000_000) return json({ error: "This message is too large. Please reduce the attachments and try again." }, 413);
 
-  let body: { messages?: unknown; images?: unknown };
+  let body: { messages?: unknown; images?: unknown; language?: unknown };
   try {
     body = await request.json() as { messages?: unknown; images?: unknown };
   } catch {
@@ -41,8 +41,20 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "Send between 1 and 12 conversation messages." }, 400);
   }
 
+  const supportedLanguages = ["English", "Nigerian Pidgin", "Yorùbá", "Igbo", "Hausa"];
+  if (body.language !== undefined && (typeof body.language !== "string" || !supportedLanguages.includes(body.language))) {
+    return json({ error: "Choose a supported preferred language." }, 400);
+  }
+  const language = typeof body.language === "string" ? body.language : "English";
+  const languageInstructions: Record<string, string> = {
+    English: "Respond in clear, natural English.",
+    "Nigerian Pidgin": "Respond in natural, respectful Nigerian Pidgin. Do not caricature the language.",
+    "Yorùbá": "Respond in standard, natural Yorùbá. Use correct tone marks and under-dotted letters where appropriate. If uncertain, use simpler correct wording.",
+    Igbo: "Respond in standard, natural Igbo with correct orthography and diacritics where appropriate. If uncertain, use simpler correct wording.",
+    Hausa: "Respond in standard, natural Hausa with correct spelling. If uncertain, use simpler correct wording.",
+  };
   const messages: Array<{ role: "user" | "assistant" | "system"; content: string | Array<Record<string, unknown>> }> = [
-    { role: "system", content: DAVIMTH_SYSTEM_PROMPT },
+    { role: "system", content: DAVIMTH_SYSTEM_PROMPT + "\\n\\nPREFERRED RESPONSE LANGUAGE: " + language + ". " + languageInstructions[language] + " Keep code, proper names, quoted source material and technical terms in their appropriate original form when needed. If the user explicitly asks for another output language in a particular request, follow that request for that response." },
   ];
 
   for (const item of body.messages) {
