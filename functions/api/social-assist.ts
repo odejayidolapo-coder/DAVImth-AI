@@ -44,7 +44,7 @@ const instructions: Record<Action, string> = {
   "image-concept": [
     "Prepare an image-generation concept and prompt. DO NOT generate an image in this step.",
     "Explain exactly what the image should show before any image is created: main subject, setting, composition, visual style, lighting, colour direction and intended marketing message.",
-    "Use a realistic, achievable visual. Do not invent product models, prices, discounts, testimonials, customers, physical stores, logos, offers or claims.",
+    "Use a realistic, achievable visual. Do not invent product models, prices, discounts, testimonials, customer endorsements, physical stores, logos, offers or claims. Do not introduce a physical retail setting unless the brief explicitly requests one and confirms it exists.",
     "Do not put words, logos, fake interface text, prices or contact details inside the image. Leave clean space for the user to add correct text later.",
     "Finish with a clearly labelled IMAGE PROMPT that can be used to create the proposed visual. Keep it specific and faithful to the campaign brief.",
     "Return a concise concept preview followed by the image prompt. The user must approve or edit it before image generation.",
@@ -110,7 +110,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     `CAMPAIGN BRIEF (source facts):\n${body.brief.trim()}`,
     ...( /\\bdavimart\\b/i.test(body.brief) ? [
       "VERIFIED DAVIMART BRAND CONTEXT: DAVIMART is a Nigerian online marketplace for products, services and properties. It is being piloted with an Ikorodu/Lagos-first focus. It is an online marketplace, not a physical retail shop. Do not claim that any specific product, seller, property, service, discount, customer review, delivery option or stock is currently available unless the campaign brief explicitly supplies that fact. Do not claim the marketplace is fully launched nationwide.",
-      "For a simple DAVIMART brand-awareness advert, safe message: discover products, services and properties in one online marketplace; invite viewers to explore DAVIMART. Do not add unsupported claims."
+      "DAVIMART IMAGE RULE: Never depict a physical DAVIMART shop, retail store, checkout counter, store shelves, shopping bags, or a shopper inside a store. DAVIMART is an ONLINE marketplace. For a DAVIMART brand-awareness image, show a person using a smartphone or laptop with an abstract, clean online marketplace interface. Visually suggest three distinct categories: products, services and properties (for example, a product photo tile, a service professional icon/photo tile, and a house/property tile). The screen must contain no readable generated text, fake logos, prices or invented listings. Use a polished navy-and-gold visual direction if appropriate, but do not invent or distort the official logo. The image must communicate online discovery, not an in-person shopping trip. Safe message: discover products, services and properties in one online marketplace; invite viewers to explore DAVIMART. Do not add unsupported claims."
     ] : []),
     caption ? `CURRENT CAPTION TO WORK ON:\n${caption}` : "",
     feedback ? `USER'S REQUIRED CORRECTION:\n${feedback}` : "",
