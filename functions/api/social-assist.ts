@@ -72,7 +72,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "The DAVImth AI writing service is not enabled in this deployment." }, 503);
   }
 
-  let body: { action?: unknown; platform?: unknown; brief?: unknown; caption?: unknown; feedback?: unknown };
+  let body: { action?: unknown; platform?: unknown; brief?: unknown; caption?: unknown; feedback?: unknown; language?: unknown };
   try { body = await request.json() as typeof body; }
   catch { return json({ error: "The content request was not valid JSON." }, 400); }
 
@@ -85,6 +85,8 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   if (typeof body.brief !== "string" || !body.brief.trim() || body.brief.length > 4000) {
     return json({ error: "Describe what you are promoting in 1–4,000 characters." }, 400);
   }
+
+  if (body.language !== undefined && (typeof body.language !== 'string' || body.language.length > 80)) return json({ error: 'Choose a valid output language.' }, 400);
 
   const action = body.action as Action;
   const caption = typeof body.caption === "string" ? body.caption.trim().slice(0, 5000) : "";
@@ -102,6 +104,8 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     "QUALITY STANDARD: Be specific, persuasive, clear, culturally natural and useful to a real small business. Avoid clichés, filler, robotic openings and unsupported superlatives.",
     "FACT SAFETY: Treat the campaign brief as the only source of business facts. Never invent prices, discounts, stock, reviews, guarantees, locations, contact details, delivery terms or product specifications.",
     `SELECTED PLATFORM: ${body.platform}`,
+    `OUTPUT LANGUAGE: ${typeof body.language === 'string' && body.language.trim() ? body.language.trim() : 'Auto-detect from the user brief and preserve its language.'}`,
+    'SPELLING AND LANGUAGE QUALITY: Use fluent, natural, idiomatic language with correct spelling, grammar, punctuation and word choice. Follow the explicitly selected language; if Auto-detect is selected, follow the language requested in the brief. Preserve writing systems, accents, diacritics and language-specific characters. Use standard Yoruba, Igbo and Hausa orthography; preserve Yoruba tone marks and under-dotted letters when required by the requested style; preserve Igbo diacritics; use correct Arabic script and shaping; preserve French, Spanish and Portuguese accents. Never mix languages unnecessarily. Never invent a translation or spelling when uncertain; use a simpler correct expression or flag uncertainty.'
     `PLATFORM CREATIVE GUIDANCE: ${platformGuidance[body.platform]}`,
     `CAMPAIGN BRIEF (source facts):\n${body.brief.trim()}`,
     ...( /\\bdavimart\\b/i.test(body.brief) ? [
