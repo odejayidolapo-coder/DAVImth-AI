@@ -1417,6 +1417,11 @@ function App() {
     const message = socialChatInput.trim();
     if (!message || socialAiBusy) return;
     const nextMessages: SocialChatMessage[] = [...socialChatMessages, { role: 'user', content: message }].slice(-12);
+    const asksForMarketplaceCampaign = /\b(different products|multiple products|all categories|whole marketplace|marketplace advert|brand advert|brand awareness|products, services|products and services|promote davimart|davimart as a whole)\b/i.test(message);
+    const activeAdType = asksForMarketplaceCampaign ? 'Brand / marketplace advert' : socialAdType;
+    if (asksForMarketplaceCampaign && socialAdType !== 'Brand / marketplace advert') {
+      setSocialAdType('Brand / marketplace advert');
+    }
     setSocialChatMessages(nextMessages);
     setSocialChatInput('');
     setSocialAiBusy(true);
@@ -1425,7 +1430,7 @@ function App() {
       const response = await api.post('/api/social-assist', {
         action: 'chat',
         platform: socialPlatform,
-        brief: `Advert type: ${socialAdType}. Additional business/product details: ${socialBrief.trim() || 'Not supplied yet.'}`,
+        brief: `Advert type: ${activeAdType}. Additional business/product details: ${socialBrief.trim() || 'Not supplied yet.'}`,
         conversation: nextMessages,
         language: socialLanguage === 'Auto-detect' ? preferredLanguage : socialLanguage,
       });
@@ -1714,18 +1719,18 @@ function App() {
           <div className="business-panel social-ai-panel">
             <div className="panel-heading"><h2><Sparkles size={18} /> AI Content Creator</h2><span>Understand the brief. Create the actual advert.</span></div>
             <div className="social-chat-intro">
-              <p>Chat with DAVImth like you chat with an AI assistant. Describe one item, answer any follow-up question, and ask for changes naturally.</p>
+              <p>Chat with DAVImth like you chat with an AI assistant. Create a single-item advert or promote a whole brand/marketplace. Paste project instructions as background context; they will not become advert copy.</p>
               <div className="social-chat-toolbar">
                 <label htmlFor="social-ad-type">This advert is for</label>
                 <select id="social-ad-type" value={socialAdType} onChange={event => setSocialAdType(event.target.value)}>
-                  <option>One product</option><option>One service</option><option>One property</option><option>Brand awareness</option>
+                  <option>One product</option><option>One service</option><option>One property</option><option>Brand / marketplace advert</option>
                 </select>
                 <button type="button" onClick={startNewSocialAdvert}>New advert</button>
               </div>
               <label htmlFor="social-language">Content language</label>
               <select id="social-language" value={socialLanguage} onChange={event => setSocialLanguage(event.target.value)}><option>Auto-detect</option><option>English</option><option>Yoruba</option><option>Igbo</option><option>Hausa</option><option>French</option><option>Spanish</option><option>Portuguese</option><option>Arabic</option></select>
               <label htmlFor="social-brief">Extra details (optional)</label>
-              <textarea id="social-brief" value={socialBrief} onChange={event => setSocialBrief(event.target.value)} rows={2} maxLength={1200} placeholder="Paste the item details, verified price, features, location or terms here. One item only." />
+              <textarea id="social-brief" value={socialBrief} onChange={event => setSocialBrief(event.target.value)} rows={2} maxLength={1200} placeholder="Add verified item details or brand information here. For a marketplace campaign, describe the categories and audience." />
               <div className="social-chat-window" aria-live="polite">
                 {socialChatMessages.length === 0 && <div className="social-chat-empty"><strong>DAVImth Advert Assistant</strong><p>Tell me what you want to advertise. I can ask a question, write the advert, suggest a visual, and revise it when you give feedback.</p><span>Example: “Create a Facebook advert for this phone. Focus on its camera and battery.”</span></div>}
                 {socialChatMessages.map((message, index) => <div className={`social-chat-message ${message.role}`} key={index}><strong>{message.role === 'user' ? 'You' : 'DAVImth'}</strong><p>{message.content}</p>{message.role === 'assistant' && <button type="button" onClick={() => { setSocialContent(message.content); setSocialNotice('Assistant reply copied into the post caption. Review and edit it before saving.'); }}>Use reply as caption</button>}</div>)}
@@ -1736,7 +1741,7 @@ function App() {
                 <button type="submit" disabled={socialAiBusy || !socialChatInput.trim()}><ArrowUp size={16} /> Send</button>
               </form>
             </div>
-            <p className="social-media-hint">The assistant creates one advert at a time. It will not invent prices, discounts, availability, product specifications, reviews or delivery promises. Review all drafts before publishing.</p>
+            <p className="social-media-hint">The assistant can create one-item adverts or broader brand campaigns. It treats master project prompts as background instructions, not caption text, and never invents prices, discounts, stock, reviews or delivery promises. Review all drafts before publishing.</p>
             <div className="social-ai-actions">
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('caption')}><Sparkles size={15} /> AI caption</button>
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('hashtags')}># Hashtags</button>
