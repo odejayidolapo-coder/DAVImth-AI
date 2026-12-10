@@ -2,7 +2,7 @@ type WorkersAI = {
   run: (
     model: string,
     input: Record<string, unknown>
-  ) => Promise<{ image?: string }>;
+  ) => Promise<ReadableStream<Uint8Array> | ArrayBuffer | Uint8Array | { image?: string | ArrayBuffer | Uint8Array }>;
 };
 
 type Env = { AI?: WorkersAI };
@@ -40,8 +40,8 @@ export async function onRequestPost(context: {
     return json({ error: "Describe the image you want to create." }, 400);
   }
 
-  const width = Number.isInteger(body.width) && Number(body.width) >= 256 && Number(body.width) <= 1920 ? Number(body.width) : 1080;
-  const height = Number.isInteger(body.height) && Number(body.height) >= 256 && Number(body.height) <= 1920 ? Number(body.height) : 1350;
+  const width = Number.isInteger(body.width) && Number(body.width) >= 256 && Number(body.width) <= 1920 && Number(body.width) % 16 === 0 ? Number(body.width) : 1024;
+  const height = Number.isInteger(body.height) && Number(body.height) >= 256 && Number(body.height) <= 1920 && Number(body.height) % 16 === 0 ? Number(body.height) : 1280;
   const prompt = body.prompt.trim() + "\\n\\nPRODUCTION ART DIRECTION: Create a polished, premium, campaign-ready advertising visual. Use a deliberate focal point, clear visual hierarchy, balanced asymmetry, refined lighting, realistic material detail, carefully controlled navy blue (#102B55), blue (#174B91) and gold (#E4B449) accents where appropriate, clean negative space and precise edge detail. Compose specifically for the requested canvas dimensions; keep the subject clear and well inside safe margins. Avoid generic stock-photo styling, clutter, random grids, distorted objects, fake product details, fake interfaces and visual noise. Render no readable text, letters, numbers, captions, logos, watermarks or pseudo-typography. Leave intentional clean space for accurate editable text overlays to be added separately.";
   if (prompt.length > 4000) {
     return json({ error: "The image description is too long. Please shorten it and try again." }, 400);
@@ -55,13 +55,32 @@ export async function onRequestPost(context: {
       height,
     });
 
-    if (typeof result?.image !== "string" || !result.image) {
-      return json({ error: "The image model did not return an image. Please try again." }, 502);
+    let imageBytes: Uint8Array | null = null;
+    if (result instanceof ReadableStream) {
+      imageBytes = new Uint8Array(await new Response(result).arrayBuffer());
+    } else if (result instanceof ArrayBuffer) {
+      imageBytes = new Uint8Array(result);
+    } else if (result instanceof Uint8Array) {
+      imageBytes = result;
+    } else if (result && typeof result === "object" && "image" in result) {
+      const image = result.image;
+      if (image instanceof ArrayBuffer) imageBytes = new Uint8Array(image);
+      else if (image instanceof Uint8Array) imageBytes = image;
+      else if (typeof image === "string" && image) {
+        return json({ imageData: image, mimeType: "image/png" });
+      }
     }
-
+    if (!imageBytes?.length) {
+      return json({ error: "The image model returned no usable image data. Please try again." }, 502);
+    }
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < imageBytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...imageBytes.subarray(offset, offset + chunkSize));
+    }
     return json({
-      imageData: result.image,
-      mimeType: "image/jpeg",
+      imageData: btoa(binary),
+      mimeType: "image/png",
     });
   } catch (error) {
     console.error("DAVImth image generation failed", error);
