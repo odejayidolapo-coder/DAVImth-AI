@@ -14,10 +14,52 @@ const platforms = ["Facebook", "Instagram", "TikTok", "WhatsApp Business", "YouT
 const actions = ["caption", "hashtags", "format", "video-plan", "improve"] as const;
 type Action = typeof actions[number];
 
+const platformGuidance: Record<string, string> = {
+  Facebook: "Use a clear conversational opening, useful context, readable short paragraphs and a direct action. Avoid excessive hashtags.",
+  Instagram: "Lead with a strong visual hook, keep the caption scannable, and use a small relevant hashtag set. Do not rely on a link in the caption.",
+  TikTok: "Use an immediate spoken-style hook, concise energetic wording and a clear reason to watch or act. Keep hashtags focused.",
+  "WhatsApp Business": "Write naturally and personally, keep it concise, make the offer and next step unmistakable, and avoid hashtag clutter.",
+  YouTube: "Use a compelling video-oriented hook, searchable natural keywords and a clear viewer action. Do not write a fake title or claim a video exists.",
+  LinkedIn: "Use a professional, credible tone, explain business value and avoid exaggerated hype. Keep the call to action relevant.",
+  X: "Make the message concise, clear and conversation-friendly. Prioritise one main idea and avoid stuffing hashtags.",
+  Pinterest: "Use descriptive, search-friendly wording focused on the idea, product benefit and intended inspiration. Keep the call to action practical.",
+};
+
+const instructions: Record<Action, string> = {
+  caption: [
+    "Create the complete, publish-ready marketing caption. Do not paraphrase, summarize or repeat the brief.",
+    "Identify the strongest truthful customer benefit, then write a distinct hook, clear offer/value, useful detail and specific call to action.",
+    "Make the copy sound human and native to the selected platform, not like generic AI advertising.",
+    "Use only facts supplied by the user. Never invent price, discount, stock, testimonials, guarantees, delivery, location, contact details or business claims.",
+    "If a key fact is missing, omit it or use a neutral phrase; do not ask a question unless the task cannot be completed safely.",
+    "Return only the finished caption.",
+  ].join(" "),
+  hashtags: "Return 8–12 relevant hashtags only, each beginning with #. Mix specific topic, product/category and audience/discovery tags where appropriate. Avoid irrelevant, repetitive or misleading tags. Do not add an introduction.",
+  format: [
+    "Produce the finished platform-adapted version of the CURRENT CAPTION, not instructions about formatting.",
+    "Preserve every factual detail, price, offer, promise and intended meaning. Do not invent or silently change facts.",
+    "Apply the selected platform's natural style and length. If the current caption is missing, return a clear error rather than inventing a replacement.",
+    "Return only the final post.",
+  ].join(" "),
+  "video-plan": [
+    "Create a practical short advert production script and storyboard, not a summary or a video file.",
+    "Default to a 20–30 second vertical social video unless the brief specifies otherwise.",
+    "Include: objective and audience; duration and format; opening hook; a scene-by-scene table with timestamps, visuals, voiceover/dialogue, on-screen text and transitions; music/sound direction; final call to action; and a simple filming/editing checklist.",
+    "Make every scene achievable with a phone and ordinary small-business resources. Use supplied facts only and mark any missing product footage as a suggestion, not as existing footage.",
+    "Return a complete structured plan.",
+  ].join(" "),
+  improve: [
+    "Edit the CURRENT CAPTION by applying the user's correction precisely.",
+    "Make the requested change in the actual caption. Do not merely describe the change, repeat the feedback, argue, or explain.",
+    "Preserve all facts, prices, offers, names and claims unless the user explicitly asks to change them. Never introduce unsupported claims.",
+    "Return only the complete corrected caption.",
+  ].join(" "),
+};
+
 export async function onRequestPost(context: { request: Request; env: Env }) {
   const { request, env } = context;
   if (!env.AI || typeof env.AI.run !== "function") {
-    return json({ error: "The DAVImth AI writing service is not enabled in this preview." }, 503);
+    return json({ error: "The DAVImth AI writing service is not enabled in this deployment." }, 503);
   }
 
   let body: { action?: unknown; platform?: unknown; brief?: unknown; caption?: unknown; feedback?: unknown };
@@ -33,46 +75,51 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   if (typeof body.brief !== "string" || !body.brief.trim() || body.brief.length > 4000) {
     return json({ error: "Describe what you are promoting in 1–4,000 characters." }, 400);
   }
-  const caption = typeof body.caption === "string" ? body.caption.slice(0, 5000) : "";
-  const feedback = typeof body.feedback === "string" ? body.feedback.trim().slice(0, 1500) : "";
+
   const action = body.action as Action;
+  const caption = typeof body.caption === "string" ? body.caption.trim().slice(0, 5000) : "";
+  const feedback = typeof body.feedback === "string" ? body.feedback.trim().slice(0, 1500) : "";
+  if ((action === "improve" || action === "format") && !caption) {
+    return json({ error: action === "improve" ? "Write or generate a caption before requesting improvements." : "Create or enter a caption before formatting it for a platform." }, 400);
+  }
   if (action === "improve" && !feedback) {
     return json({ error: "Tell DAVImth what to correct or improve." }, 400);
   }
 
-  const instructions: Record<Action, string> = {
-    caption: "Write the actual finished marketing caption. Do not restate, summarize, or paraphrase the brief. Start with an attention-grabbing hook, explain the offer clearly, include a persuasive but truthful call to action, and use a natural tone. Do not invent prices, discounts, guarantees, stock, locations, contact details, or claims.",
-    hashtags: "Return only 8–15 relevant hashtags, each beginning with #. Do not write an introduction or repeat the brief.",
-    format: "Rewrite the supplied existing caption specifically for the selected platform. Preserve its meaning, facts, offer, tone, and call to action. Improve readability and fit the platform; do not merely describe how it could be formatted. Return only the finished post.",
-    "video-plan": "Create a usable short-form advert video script and storyboard, not a summary of the brief. Include duration, hook, scene-by-scene visuals, spoken/onscreen words, transitions, and final call to action. Keep claims truthful and production practical. Return a clear structured plan.",
-    improve: "Revise the existing caption by following the user's feedback exactly. Make the requested changes in the content itself. Preserve all facts not asked to change. Do not explain what you would change, do not defend the previous answer, and do not simply rephrase the feedback. Return only the corrected finished caption.",
-  };
-
   const prompt = [
-    "You are DAVImth Advert Studio, a practical marketing creator.",
-    "Your job is to COMPLETE the requested content task, not to echo or reword the user's instruction.",
-    "Use the exact business/product details supplied. Never invent missing facts. If an essential fact is missing, use neutral wording rather than making it up.",
-    `Selected platform: ${body.platform}`,
-    `Campaign brief: ${body.brief.trim()}`,
-    caption ? `Current caption/content: ${caption}` : "",
-    feedback ? `User correction/feedback: ${feedback}` : "",
-    `Requested action: ${action}`,
-    instructions[action],
-    "Return finished content only, with no preamble such as 'Here is a rephrased version'.",
+    "ROLE: You are DAVImth Advert Studio, a senior, practical marketing strategist and creative producer.",
+    "PRIMARY RULE: Complete the exact requested task. The brief is source information, not text to rephrase. Never echo the user's instruction as the answer.",
+    "QUALITY STANDARD: Be specific, persuasive, clear, culturally natural and useful to a real small business. Avoid clichés, filler, robotic openings and unsupported superlatives.",
+    "FACT SAFETY: Treat the campaign brief as the only source of business facts. Never invent prices, discounts, stock, reviews, guarantees, locations, contact details, delivery terms or product specifications.",
+    `SELECTED PLATFORM: ${body.platform}`,
+    `PLATFORM CREATIVE GUIDANCE: ${platformGuidance[body.platform]}`,
+    `CAMPAIGN BRIEF (source facts):\n${body.brief.trim()}`,
+    caption ? `CURRENT CAPTION TO WORK ON:\n${caption}` : "",
+    feedback ? `USER'S REQUIRED CORRECTION:\n${feedback}` : "",
+    `TASK: ${action}`,
+    `TASK REQUIREMENTS: ${instructions[action]}`,
+    "OUTPUT RULE: Return the requested finished deliverable only. Do not begin with 'Here is', do not explain your process, and do not repeat the brief.",
   ].filter(Boolean).join("\n\n");
 
   try {
     const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
       messages: [
-        { role: "system", content: "You are an accurate, creative social media marketing specialist. Follow the requested action precisely. Never invent factual claims." },
+        { role: "system", content: "Follow the user's selected marketing task exactly. Deliver usable work, not a paraphrase of the request. Preserve factual accuracy. If asked to revise, revise the content itself." },
         { role: "user", content: prompt },
       ],
-      max_tokens: action === "video-plan" ? 1400 : 900,
-      temperature: action === "hashtags" ? 0.35 : 0.65,
+      max_tokens: action === "video-plan" ? 2200 : action === "caption" || action === "improve" ? 1200 : 700,
+      temperature: action === "hashtags" ? 0.35 : action === "improve" || action === "format" ? 0.45 : 0.65,
     });
-    const text = result.response || result.result;
-    if (typeof text !== "string" || !text.trim()) return json({ error: "The AI writer returned an empty result. Please try again." }, 502);
-    return json({ text: text.trim() });
+    const output = result.response || result.result;
+    if (typeof output !== "string" || !output.trim()) {
+      return json({ error: "The AI writer returned an empty result. Please try again." }, 502);
+    }
+    const cleaned = output.trim();
+    const normalized = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (normalized(cleaned) === normalized(body.brief.trim()) || (feedback && normalized(cleaned) === normalized(feedback))) {
+      return json({ error: "The AI did not complete the requested task. Please try again or make your brief more specific." }, 502);
+    }
+    return json({ text: cleaned });
   } catch (error) {
     console.error("DAVImth social content generation failed", error);
     return json({ error: "The AI writer could not complete this request. Please try again shortly." }, 503);
