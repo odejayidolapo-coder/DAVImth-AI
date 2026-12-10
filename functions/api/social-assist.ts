@@ -132,7 +132,22 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     if (typeof output !== "string" || !output.trim()) {
       return json({ error: "The AI writer returned an empty result. Please try again." }, 502);
     }
-    const cleaned = output.trim();
+    const firstDraft = output.trim();
+    let cleaned = firstDraft;
+    try {
+      const proofread = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages: [
+          { role: "system", content: "You are a meticulous multilingual copy editor. Proofread this draft for spelling, grammar, punctuation, diacritics, accents and natural native phrasing. Preserve the language, meaning, structure, formatting, factual claims, names and numbers. Do not translate or add facts. Do not rewrite correct wording unnecessarily. Return only the complete corrected draft. If already correct, return it unchanged." },
+          { role: "user", content: "Output language: " + (typeof body.language === "string" && body.language.trim() ? body.language.trim() : "Detect and preserve the language already used.") + "\n\nDraft to proofread:\n" + firstDraft },
+        ],
+        max_tokens: action === "video-plan" ? 2400 : action === "image-concept" ? 1000 : 1400,
+        temperature: 0.1,
+      });
+      const corrected = proofread.response || proofread.result;
+      if (typeof corrected === "string" && corrected.trim()) cleaned = corrected.trim();
+    } catch (proofreadError) {
+      console.error("DAVImth proofreading pass failed; keeping original draft", proofreadError);
+    }
     const normalized = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     if (normalized(cleaned) === normalized(body.brief.trim()) || (feedback && normalized(cleaned) === normalized(feedback))) {
       return json({ error: "The AI did not complete the requested task. Please try again or make your brief more specific." }, 502);
