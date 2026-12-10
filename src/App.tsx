@@ -544,28 +544,20 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         if (file.type.startsWith('image/')) {
           const prepared = await image.resizeIfNeeded(file);
           images.push({ data: prepared.data, mimeType: prepared.mimeType });
-          content += (content ? '
-
-' : '') + '[Attached image: ' + file.name + ']';
+          content += (content ? '\n\n' : '') + '[Attached image: ' + file.name + ']';
         } else if (file.type.startsWith('audio/')) {
           if (file.size > 8 * 1024 * 1024) throw new Error('Each audio file must be 8 MB or smaller.');
           audios.push({ data: await fileAsBase64(file), mimeType: file.type || 'audio/webm' });
-          content += (content ? '
-
-' : '') + '[Attached voice recording: ' + file.name + '. Its speech will be transcribed and used in the explanation.]';
+          content += (content ? '\n\n' : '') + '[Attached voice recording: ' + file.name + '. Its speech will be transcribed and used in the explanation.]';
         } else if (file.type.startsWith('video/')) {
           // Analyse the video visually and extract its soundtrack where the browser supports media capture.
           const frames = await extractStudyVideoFrames(file, 4);
           frames.forEach(frame => images.push({ data: frame.data, mimeType: frame.mimeType }));
           const soundtrack = await extractStudyVideoAudio(file);
           if (soundtrack) audios.push(soundtrack);
-          content += (content ? '
-
-' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + (soundtrack ? '. The soundtrack was extracted for speech transcription.' : '. No extractable soundtrack was available in this browser; visual analysis only.') + ']';
+          content += (content ? '\n\n' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + (soundtrack ? '. The soundtrack was extracted for speech transcription.' : '. No extractable soundtrack was available in this browser; visual analysis only.') + ']';
         } else {
-          content += (content ? '
-
-' : '') + 'Study material: ' + file.name + '
+          content += (content ? '\n\n' : '') + 'Study material: ' + file.name + '
 ' + await extractStudyDocument(file);
         }
       }
@@ -597,13 +589,9 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         ? '
 
 Original transcript (speech recognition; may contain errors):
-' + capturedTranscripts.join('
-
-')
+' + capturedTranscripts.join('\n\n')
         : '';
-      setLastTranscript(capturedTranscripts.join('
-
-'));
+      setLastTranscript(capturedTranscripts.join('\n\n'));
       setTranslatedTranscript('');
       const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() + transcriptNote }];
       setMessages(completedMessages);
