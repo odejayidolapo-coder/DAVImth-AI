@@ -1238,3 +1238,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 
 /* Advert Studio working draft controls */
 .social-form-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}.social-cancel-edit,.social-delete-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:9px 12px;border:1px solid #536985;border-radius:9px;background:#1b2b43;color:#dce7f6;font:700 12px 'DM Sans',sans-serif;cursor:pointer}.social-delete-action{border-color:#754653;background:#392631;color:#ffd4dc}.social-draft-actions{display:flex;flex-wrap:wrap;gap:7px}.social-draft-actions button{display:inline-flex;align-items:center;gap:5px}
+
+
+/* Persistent preferred-language control */
+.language-preference{display:flex;align-items:center;gap:7px;margin-left:auto;margin-right:12px;color:#aab8ce;font-size:11px;font-weight:600;white-space:nowrap}.language-preference select{max-width:145px;min-width:112px;border:1px solid #2b3e5d;border-radius:9px;background:#15243a;color:#edf1fb;padding:8px 9px;font:inherit;font-size:12px;outline:none}.language-preference select:focus{border-color:#78a9ed;box-shadow:0 0 0 2px rgba(120,169,237,.15)}@media(max-width:640px){.topbar{padding:0 12px;gap:7px}.topbar-subtitle{display:none}.language-preference{margin-left:auto;margin-right:0;gap:4px}.language-preference span{display:none}.language-preference select{min-width:105px;max-width:118px;padding:7px 6px}.top-new-chat{padding:9px}.top-new-chat span{display:none}}
