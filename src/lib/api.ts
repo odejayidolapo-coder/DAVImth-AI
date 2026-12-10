@@ -17,7 +17,12 @@ async function request(method: string, path: string, body?: unknown, options: Re
   if (options.responseType === 'blob' && response.ok) {
     data = await response.blob();
   } else {
-    data = await response.json().catch(() => ({}));
+    const raw = await response.text().catch(() => '');
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
+      data = { error: raw.trim().slice(0, 240) || `Server returned HTTP ${response.status} without a JSON response.` };
+    }
   }
 
   if (!response.ok) {
@@ -26,7 +31,7 @@ async function request(method: string, path: string, body?: unknown, options: Re
       const raw = await data.text().catch(() => '');
       try { errorData = JSON.parse(raw) as { error?: string }; } catch { errorData = {}; }
     }
-    const error = new Error(errorData?.error || 'Request failed') as Error & {
+    const error = new Error(errorData?.error || `Request failed (HTTP ${response.status})`) as Error & {
       response?: { status: number; data: unknown };
     };
     error.response = { status: response.status, data: errorData };
