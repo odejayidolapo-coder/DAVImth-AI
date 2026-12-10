@@ -1417,7 +1417,7 @@ function App() {
     const message = socialChatInput.trim();
     if (!message || socialAiBusy) return;
     const nextMessages: SocialChatMessage[] = [...socialChatMessages, { role: 'user', content: message }].slice(-12);
-    const asksForMarketplaceCampaign = /\b(different products|multiple products|all categories|whole marketplace|marketplace advert|brand advert|brand awareness|products, services|products and services|promote davimart|davimart as a whole)\b/i.test(message);
+    const asksForMarketplaceCampaign = /\b(master project prompt|marketplace|brand awareness|brand advert|different products|multiple products|all categories|whole marketplace|marketplace advert|products, services|products and services|promote davimart|davimart as a whole|nigerian marketplace)\b/i.test(message) || /DAVIMART\s*[—-]\s*MASTER PROJECT PROMPT/i.test(message);
     const activeAdType = asksForMarketplaceCampaign ? 'Brand / marketplace advert' : socialAdType;
     if (asksForMarketplaceCampaign && socialAdType !== 'Brand / marketplace advert') {
       setSocialAdType('Brand / marketplace advert');
@@ -1737,7 +1737,7 @@ function App() {
                 {socialAiBusy && <div className="social-chat-message assistant"><strong>DAVImth</strong><p>Thinking about your advert…</p></div>}
               </div>
               <form className="social-chat-compose" onSubmit={sendSocialChatMessage}>
-                <textarea aria-label="Message DAVImth Advert Assistant" value={socialChatInput} onChange={event => setSocialChatInput(event.target.value)} rows={2} maxLength={2500} placeholder="Message DAVImth… e.g. Make the opening stronger and keep the price unchanged." />
+                <textarea aria-label="Message DAVImth Advert Assistant" value={socialChatInput} onChange={event => setSocialChatInput(event.target.value)} rows={3} maxLength={10000} placeholder="Message DAVImth… e.g. Make the opening stronger and keep the price unchanged." />
                 <button type="submit" disabled={socialAiBusy || !socialChatInput.trim()}><ArrowUp size={16} /> Send</button>
               </form>
             </div>
