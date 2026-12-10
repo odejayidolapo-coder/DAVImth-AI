@@ -1416,9 +1416,22 @@ function App() {
     event.preventDefault();
     const message = socialChatInput.trim();
     if (!message || socialAiBusy) return;
-    const nextMessages: SocialChatMessage[] = [...socialChatMessages, { role: 'user', content: message }].slice(-12);
-    const asksForMarketplaceCampaign = /\b(master project prompt|marketplace|brand awareness|brand advert|different products|multiple products|all categories|whole marketplace|marketplace advert|products, services|products and services|promote davimart|davimart as a whole|nigerian marketplace)\b/i.test(message) || /DAVIMART\s*[—-]\s*MASTER PROJECT PROMPT/i.test(message);
-    const activeAdType = asksForMarketplaceCampaign ? 'Brand / marketplace advert' : socialAdType;
+    if (message.length > 10000) {
+      setSocialNotice('Please keep each message under 10,000 characters. You can paste a shorter project summary instead.');
+      return;
+    }
+    const incoming: SocialChatMessage[] = [...socialChatMessages, { role: 'user', content: message }];
+    const nextMessages: SocialChatMessage[] = [];
+    let historySize = 0;
+    for (const item of incoming.slice().reverse()) {
+      if (item.content.length > 10000) continue;
+      if (historySize + item.content.length > 18000) continue;
+      nextMessages.unshift(item);
+      historySize += item.content.length;
+      if (nextMessages.length >= 8) break;
+    }
+    const asksForMarketplaceCampaign = /\b(master project prompt|marketplace|brand awareness|brand advert|different products|multiple products|all categories|whole marketplace|marketplace advert|products, services|products and services|promote davimart|davimart as a whole|nigerian marketplace|promote the brand|brand campaign)\b/i.test(message) || /DAVIMART\s*[—-]\s*MASTER PROJECT PROMPT/i.test(message);
+    const activeAdType = socialAdType === 'Brand / marketplace advert' || asksForMarketplaceCampaign ? 'Brand / marketplace advert' : socialAdType;
     if (asksForMarketplaceCampaign && socialAdType !== 'Brand / marketplace advert') {
       setSocialAdType('Brand / marketplace advert');
     }
