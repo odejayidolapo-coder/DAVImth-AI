@@ -41,7 +41,7 @@ export async function onRequestPost(context: {
   }
 
   const prompt = body.prompt.trim() + "\\n\\nRender no readable text, letters, numbers, captions, logos, watermarks or pseudo-typography. Leave clear negative space for accurate editable text overlays to be added separately. Do not create gibberish text or fake interface labels.";
-  if (prompt.length > 2048) {
+  if (prompt.length > 1750) {
     return json({ error: "The image description is too long. Please shorten it and try again." }, 400);
   }
 
