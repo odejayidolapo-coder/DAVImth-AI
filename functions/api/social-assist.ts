@@ -104,7 +104,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     for (const item of body.conversation) {
       if (!item || typeof item !== "object") return json({ error: "A conversation message is invalid." }, 400);
       const message = item as { role?: unknown; content?: unknown };
-      if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" || !message.content.trim() || message.content.length > 2500) return json({ error: "A conversation message has invalid content." }, 400);
+      if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" || !message.content.trim() || message.content.length > 2500) return json({ error: "A conversation message has invalid content or is too long (maximum 10,000 characters)." }, 400);
     }
     if ((body.conversation[body.conversation.length - 1] as { role?: unknown }).role !== "user") return json({ error: "The latest conversation message must be from you." }, 400);
   }
