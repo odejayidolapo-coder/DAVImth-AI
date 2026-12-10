@@ -11,7 +11,7 @@ function json(data: unknown, status = 200) {
 }
 
 const platforms = ["Facebook", "Instagram", "TikTok", "WhatsApp Business", "YouTube", "LinkedIn", "X", "Pinterest"];
-const actions = ["caption", "hashtags", "format", "video-plan", "image-concept", "improve"] as const;
+const actions = ["caption", "hashtags", "format", "video-plan", "image-concept", "improve", "chat"] as const;
 type Action = typeof actions[number];
 
 const platformGuidance: Record<string, string> = {
@@ -58,6 +58,14 @@ const instructions: Record<Action, string> = {
     "If the brief is short, create a modest brand-awareness advert using only what is known. Use a neutral CTA such as 'Explore [brand]' rather than inventing a promotion or urgency.",
     "Return a complete structured plan.",
   ].join(" "),
+  chat: [
+    "You are having a natural, helpful conversation with the user as their advertising creative partner. Respond to the latest message in context; do not behave like a rigid form or just repeat the user's words.",
+    "ONE ITEM PER ADVERT: For One product, create an advert for exactly one product. For One service, exactly one service. For One property, exactly one property. Never combine multiple products, services or properties in one advert. Brand awareness is the only option that may describe the broader marketplace or business.",
+    "Ask only one short, necessary follow-up question at a time when important information is missing. Do not interrogate the user. If there is enough information, produce a finished, platform-appropriate advert caption and a concise visual direction. Clearly label the caption so the user can copy it.",
+    "Accept natural revision requests such as make it shorter, change the tone, use Nigerian Pidgin, strengthen the hook, or keep the price unchanged. Revise the actual advert, not just explain how.",
+    "Use only facts supplied in the conversation and campaign details. Never invent price, discount, stock, specifications, reviews, guarantees, location, delivery, contact details or availability. If a detail is missing, omit it or ask one useful question.",
+    "Be conversational, concise, warm and practical. Do not force the user to use special commands."
+  ].join(" "),
   improve: [
     "Edit the CURRENT CAPTION by applying the user's correction precisely.",
     "Make the requested change in the actual caption. Do not merely describe the change, repeat the feedback, argue, or explain.",
@@ -72,7 +80,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "The DAVImth AI writing service is not enabled in this deployment." }, 503);
   }
 
-  let body: { action?: unknown; platform?: unknown; brief?: unknown; caption?: unknown; feedback?: unknown; language?: unknown };
+  let body: { action?: unknown; platform?: unknown; brief?: unknown; caption?: unknown; feedback?: unknown; language?: unknown; conversation?: unknown };
   try { body = await request.json() as typeof body; }
   catch { return json({ error: "The content request was not valid JSON." }, 400); }
 
@@ -87,6 +95,16 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   }
 
   if (body.language !== undefined && (typeof body.language !== 'string' || body.language.length > 80)) return json({ error: 'Choose a valid output language.' }, 400);
+
+  if (body.action === "chat") {
+    if (!Array.isArray(body.conversation) || body.conversation.length < 1 || body.conversation.length > 12) return json({ error: "Send a conversation with 1–12 messages." }, 400);
+    for (const item of body.conversation) {
+      if (!item || typeof item !== "object") return json({ error: "A conversation message is invalid." }, 400);
+      const message = item as { role?: unknown; content?: unknown };
+      if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" || !message.content.trim() || message.content.length > 2500) return json({ error: "A conversation message has invalid content." }, 400);
+    }
+    if ((body.conversation[body.conversation.length - 1] as { role?: unknown }).role !== "user") return json({ error: "The latest conversation message must be from you." }, 400);
+  }
 
   const action = body.action as Action;
   const caption = typeof body.caption === "string" ? body.caption.trim().slice(0, 5000) : "";
@@ -112,6 +130,15 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
       "VERIFIED DAVIMART BRAND CONTEXT: DAVIMART is a Nigerian online marketplace for products, services and properties. It is being piloted with an Ikorodu/Lagos-first focus. It is an online marketplace, not a physical retail shop. Do not claim that any specific product, seller, property, service, discount, customer review, delivery option or stock is currently available unless the campaign brief explicitly supplies that fact. Do not claim the marketplace is fully launched nationwide.",
       "DAVIMART IMAGE RULE: Never depict a physical DAVIMART shop, retail store, checkout counter, store shelves, shopping bags, or a shopper inside a store. DAVIMART is an ONLINE marketplace. For a DAVIMART brand-awareness image, show a person using a smartphone or laptop with an abstract, clean online marketplace interface. Visually suggest three distinct categories: products, services and properties (for example, a product photo tile, a service professional icon/photo tile, and a house/property tile). The screen must contain no readable generated text, fake logos, prices or invented listings. Use a polished navy-and-gold visual direction if appropriate, but do not invent or distort the official logo. The image must communicate online discovery, not an in-person shopping trip. Safe message: discover products, services and properties in one online marketplace; invite viewers to explore DAVIMART. Do not add unsupported claims."
     ] : []),
+    ...(action === "chat" && Array.isArray(body.conversation) ? [
+      "CONVERSATION HISTORY (oldest to newest):",
+      ...body.conversation.map((item) => {
+        const message = item as { role: "user" | "assistant"; content: string };
+        return `${message.role === "user" ? "USER" : "DAVIMTH"}: ${message.content.trim()}`;
+      }),
+      `ADVERT TYPE AND EXTRA DETAILS: ${body.brief.trim()}`,
+      "Respond to the latest user message as a natural chat assistant. The user may be asking a question, supplying details, or requesting a revision."
+    ] : []),
     caption ? `CURRENT CAPTION TO WORK ON:\n${caption}` : "",
     feedback ? `USER'S REQUIRED CORRECTION:\n${feedback}` : "",
     `TASK: ${action}`,
@@ -125,8 +152,8 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
         { role: "system", content: "Follow the user's selected marketing task exactly. Deliver usable work, not a paraphrase of the request. Preserve factual accuracy. If asked to revise, revise the content itself." },
         { role: "user", content: prompt },
       ],
-      max_tokens: action === "video-plan" ? 2200 : action === "image-concept" ? 900 : action === "caption" || action === "improve" ? 1200 : 700,
-      temperature: action === "hashtags" || action === "image-concept" ? 0.3 : action === "improve" || action === "format" ? 0.4 : action === "video-plan" ? 0.35 : 0.55,
+      max_tokens: action === "video-plan" ? 2200 : action === "image-concept" ? 900 : action === "chat" ? 1400 : action === "caption" || action === "improve" ? 1200 : 700,
+      temperature: action === "hashtags" || action === "image-concept" ? 0.3 : action === "improve" || action === "format" || action === "chat" ? 0.4 : action === "video-plan" ? 0.35 : 0.55,
     });
     const output = result.response || result.result;
     if (typeof output !== "string" || !output.trim()) {
@@ -140,7 +167,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
           { role: "system", content: "You are a meticulous multilingual copy editor. Proofread this draft for spelling, grammar, punctuation, diacritics, accents and natural native phrasing. Preserve the language, meaning, structure, formatting, factual claims, names and numbers. Do not translate or add facts. Do not rewrite correct wording unnecessarily. Return only the complete corrected draft. If already correct, return it unchanged." },
           { role: "user", content: "Output language: " + (typeof body.language === "string" && body.language.trim() ? body.language.trim() : "Detect and preserve the language already used.") + "\n\nDraft to proofread:\n" + firstDraft },
         ],
-        max_tokens: action === "video-plan" ? 2400 : action === "image-concept" ? 1000 : 1400,
+        max_tokens: action === "video-plan" ? 2400 : action === "image-concept" ? 1000 : action === "chat" ? 1600 : 1400,
         temperature: 0.1,
       });
       const corrected = proofread.response || proofread.result;
