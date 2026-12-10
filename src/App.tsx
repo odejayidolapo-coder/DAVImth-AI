@@ -1423,8 +1423,9 @@ function App() {
       setSocialImageConcept(concept.trim());
       setSocialNotice('Review the proposed image concept below. No image has been created yet.');
     } catch (err) {
-      const failure = err as { response?: { data?: { error?: string } } };
-      setSocialNotice(failure.response?.data?.error || 'The image concept could not be prepared. Please try again.');
+      const failure = err as { message?: string; response?: { status?: number; data?: { error?: string } } };
+      const detail = failure.response?.data?.error || failure.message;
+      setSocialNotice(detail ? `Image concept failed: ${detail}` : 'Image concept failed. Please try again.');
     } finally { setSocialAiBusy(false); }
   }
 
