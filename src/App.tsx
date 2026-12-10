@@ -876,6 +876,7 @@ function App() {
   const [socialMediaPreview, setSocialMediaPreview] = useState('');
   const [savedSocialMedia, setSavedSocialMedia] = useState<Record<string, string>>({});
   const [socialBrief, setSocialBrief] = useState('');
+  const [socialAiFeedback, setSocialAiFeedback] = useState('');
   const [socialAiBusy, setSocialAiBusy] = useState(false);
   const [socialGeneratedPlan, setSocialGeneratedPlan] = useState('');
   const [editingSocialDraftId, setEditingSocialDraftId] = useState<string | null>(null);
@@ -1377,19 +1378,20 @@ function App() {
     } finally { setImageBusy(false); }
   }
 
-  async function generateSocialText(action: 'caption' | 'hashtags' | 'format' | 'video-plan') {
+  async function generateSocialText(action: 'caption' | 'hashtags' | 'format' | 'video-plan' | 'improve', feedback = '') {
     const brief = socialBrief.trim() || socialContent.trim();
     if (!brief) { setSocialNotice('First describe the product, service, offer or idea you want to promote.'); return; }
+    if (action === 'improve' && !socialContent.trim()) { setSocialNotice('Generate or write a caption first, then tell DAVImth what to improve.'); return; }
     setSocialAiBusy(true);
-    setSocialNotice('DAVImth is preparing your content...');
+    setSocialNotice('DAVImth is creating the requested content, not repeating your instruction...');
     try {
-      const response = await api.post('/api/social-assist', { action, platform: socialPlatform, brief, caption: socialContent });
+      const response = await api.post('/api/social-assist', { action, platform: socialPlatform, brief, caption: socialContent, feedback });
       const output = response.data?.text;
       if (typeof output !== 'string' || !output.trim()) throw new Error('No content returned');
       if (action === 'video-plan') setSocialGeneratedPlan(output.trim());
       else if (action === 'hashtags') setSocialContent(current => `${current.trim()}${current.trim() ? '\\n\\n' : ''}${output.trim()}`);
       else setSocialContent(output.trim());
-      setSocialNotice(action === 'video-plan' ? 'Your video script and storyboard are ready. This is a production plan, not a rendered video file.' : 'Your AI-assisted social content is ready. Review and edit it before saving.');
+      setSocialNotice(action === 'video-plan' ? 'Your video script and storyboard are ready. This is a production plan, not a rendered video file.' : action === 'improve' ? 'Your correction has been applied. Review the updated caption.' : 'Your finished content is ready. Review and edit it before saving.');
     } catch (err) {
       const failure = err as { response?: { data?: { error?: string } } };
       setSocialNotice(failure.response?.data?.error || 'AI content generation is temporarily unavailable. Please try again.');
@@ -1627,9 +1629,9 @@ function App() {
           </div>
           <div className="social-mode-card"><div className="panel-heading"><h2>Choose how to manage posts</h2><span>Switch whenever you need</span></div><div className="social-mode-switch"><button type="button" className={socialMode === 'manual' ? 'active' : ''} onClick={() => setSocialMode('manual')}><ClipboardList size={16} /> Manual publishing</button><button type="button" className={socialMode === 'approval' ? 'active' : ''} onClick={() => setSocialMode('approval')}><CheckCircle2 size={16} /> Approval workflow</button></div><p>{socialMode === 'manual' ? 'DAVImth helps write and save your post. You copy it and publish it yourself on the social platform.' : 'DAVImth saves posts in an approval queue. You review and approve each post. Approval here does not publish it until an official platform connection is configured.'}</p></div>
           <div className="business-panel social-ai-panel">
-            <div className="panel-heading"><h2><Sparkles size={18} /> AI Content Creator</h2><span>Ideas into ready-to-review content</span></div>
+            <div className="panel-heading"><h2><Sparkles size={18} /> AI Content Creator</h2><span>Understand the brief. Create the actual advert.</span></div>
             <label htmlFor="social-brief">What are you promoting?</label>
-            <textarea id="social-brief" value={socialBrief} onChange={event => setSocialBrief(event.target.value)} rows={3} maxLength={1200} placeholder="Example: A weekend discount on phone accessories for students..." />
+            <textarea id="social-brief" value={socialBrief} onChange={event => setSocialBrief(event.target.value)} rows={3} maxLength={1200} placeholder="Example: DAVIMART is promoting affordable fashion and electronics in Ikorodu..." />
             <div className="social-ai-actions">
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('caption')}><Sparkles size={15} /> AI caption</button>
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('hashtags')}># Hashtags</button>
@@ -1637,9 +1639,16 @@ function App() {
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}><ImagePlus size={15} /> Create image</button>
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('video-plan')}><Video size={15} /> Video script & storyboard</button>
             </div>
-            {socialAiBusy && <p className="social-ai-status">DAVImth is working on your content…</p>}
+            <label htmlFor="social-ai-feedback">Tell DAVImth what to correct or improve</label>
+            <textarea id="social-ai-feedback" value={socialAiFeedback} onChange={event => setSocialAiFeedback(event.target.value)} rows={2} maxLength={1000} placeholder="Example: Make it shorter, use a stronger opening, keep the price exactly as written..." />
+            <div className="social-ai-actions">
+              <button type="button" disabled={socialAiBusy || !socialContent.trim() || !socialAiFeedback.trim()} onClick={() => void generateSocialText('improve', socialAiFeedback.trim())}><RefreshCw size={15} /> Apply my feedback</button>
+              <button type="button" disabled={socialAiBusy || !socialContent.trim()} onClick={() => void generateSocialText('caption')}>Regenerate caption</button>
+            </div>
+            {socialAiBusy && <p className="social-ai-status">DAVImth is completing your request…</p>}
             {socialGeneratedPlan && <div className="social-video-plan"><strong>Video production plan</strong><pre>{socialGeneratedPlan}</pre><button type="button" onClick={() => { setSocialContent(current => `${current.trim()}${current.trim() ? '\\n\\n' : ''}${socialGeneratedPlan}`); setSocialNotice('Video script copied into your post caption.'); }}>Add script to caption</button></div>}
-            <p className="social-media-hint">AI results are drafts for you to review. Image generation uses the shared image service allowance. Video script generation creates a production plan, not a video file.</p>
+            {socialNotice && <div className="social-ai-notice" role="status">{socialNotice}</div>}
+            <p className="social-media-hint">AI results are drafts for you to review. Video script generation creates a production plan, not a rendered video file. Daily package allowances shown below are proposed until account billing and server-side usage tracking are connected.</p>
           </div>
           <div className="social-workspace-grid">
             <div className="business-panel social-composer"><div className="panel-heading"><h2>Create a social post</h2><span>Text, image or video</span></div><form className="record-form" onSubmit={saveSocialDraft}><label htmlFor="social-platform">Social platform</label><select id="social-platform" value={socialPlatform} onChange={event => setSocialPlatform(event.target.value)}>{socialPlatforms.map(platform => <option key={platform} value={platform}>{platform}</option>)}</select><label htmlFor="social-content">Post caption</label><textarea id="social-content" value={socialContent} onChange={event => setSocialContent(event.target.value)} placeholder="Write a caption, announcement or description..." rows={6} maxLength={5000} /><div className="social-character-count">{socialContent.length}/5000 characters</div><label htmlFor="social-media-file">Add image or video (optional)</label><input id="social-media-file" className="social-media-input" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={event => { chooseSocialMedia(event.target.files?.[0] || null); event.target.value = ''; }} /><p className="social-media-hint">Images and videos up to 50 MB. Media is saved on this device in this browser.</p>{socialMediaPreview && <div className="social-media-preview">{socialMediaFile?.type.startsWith('video/') ? <video src={socialMediaPreview} controls playsInline /> : <img src={socialMediaPreview} alt="Selected post preview" />}<div><strong>{socialMediaFile?.name}</strong><button type="button" onClick={() => chooseSocialMedia(null)}>Remove media</button></div></div>}<label htmlFor="social-schedule">Planned date and time (optional)</label><input id="social-schedule" type="datetime-local" value={socialSchedule} onChange={event => setSocialSchedule(event.target.value)} /><div className="social-form-actions"><button className="primary-action" type="submit"><Plus size={16} /> {editingSocialDraftId ? 'Update post' : 'Save ' + (socialMode === 'approval' ? 'for approval' : 'draft')}</button>{editingSocialDraftId && <button type="button" className="social-cancel-edit" onClick={() => { setEditingSocialDraftId(null); setSocialContent(''); setSocialSchedule(''); setSocialMediaFile(null); if (socialMediaPreview) URL.revokeObjectURL(socialMediaPreview); setSocialMediaPreview(''); setSocialNotice('Post editing cancelled.'); }}>Cancel edit</button>}</div></form></div>
@@ -1650,10 +1659,10 @@ function App() {
           <div className="advert-pricing-section">
             <div className="advert-section-heading"><div><span className="advert-kicker">SIMPLE MONTHLY PLANS</span><h2>Choose how your business grows</h2><p>Start free. Upgrade when you need more capacity.</p></div><span className="advert-trial-note">7-day trial on paid plans</span></div>
             <div className="advert-pricing-grid">
-              <article className="advert-plan-card"><span className="advert-plan-name">FREE</span><h3>Free</h3><div className="advert-price">₦0 <small>/ forever</small></div><p>For individuals getting started.</p><ul><li>Limited AI advert captions</li><li>Creative previews</li><li>Manual publishing</li></ul><span className="advert-plan-action">Start free</span></article>
-              <article className="advert-plan-card"><span className="advert-plan-name">STARTER</span><h3>Starter</h3><div className="advert-price">₦3,000 <small>/ month</small></div><p>For growing small businesses.</p><ul><li>More advert generations</li><li>AI image creatives</li><li>Post scheduling tools</li><li>Up to 2 social accounts</li></ul><span className="advert-plan-action">7-day free trial</span></article>
-              <article className="advert-plan-card advert-plan-featured"><span className="advert-recommended">RECOMMENDED</span><span className="advert-plan-name">PROFESSIONAL</span><h3>Professional</h3><div className="advert-price">₦7,500 <small>/ month</small></div><p>For active brands and creators.</p><ul><li>Higher AI content limits</li><li>Multiple social accounts</li><li>Supported auto-publishing</li><li>Campaign calendar and analytics</li></ul><span className="advert-plan-action">7-day free trial</span></article>
-              <article className="advert-plan-card"><span className="advert-plan-name">BUSINESS</span><h3>Business</h3><div className="advert-price">₦15,000 <small>/ month</small></div><p>For teams managing multiple brands.</p><ul><li>Multiple business profiles</li><li>Team access</li><li>Campaign management</li><li>Advanced reporting</li></ul><span className="advert-plan-action">7-day free trial</span></article>
+              <article className="advert-plan-card"><span className="advert-plan-name">FREE</span><h3>Free</h3><div className="advert-price">₦0 <small>/ forever</small></div><p>For individuals getting started.</p><ul><li>3 text generations / day</li><li>1 AI image / day</li><li>1 video script / day</li><li>Core AI writing and manual publishing</li></ul><span className="advert-plan-action">Start free</span></article>
+              <article className="advert-plan-card"><span className="advert-plan-name">STARTER</span><h3>Starter</h3><div className="advert-price">₦3,000 <small>/ month</small></div><p>For growing small businesses.</p><ul><li>15 text generations / day</li><li>3 AI images / day</li><li>3 video scripts / day</li><li>Enhanced marketing prompts and design direction</li><li>Planned: up to 2 social accounts</li></ul><span className="advert-plan-action">7-day free trial</span></article>
+              <article className="advert-plan-card advert-plan-featured"><span className="advert-recommended">RECOMMENDED</span><span className="advert-plan-name">PROFESSIONAL</span><h3>Professional</h3><div className="advert-price">₦7,500 <small>/ month</small></div><p>For active brands and creators.</p><ul><li>40 text generations / day</li><li>10 AI images / day</li><li>10 video scripts / day</li><li>Advanced campaign strategy and creative direction</li><li>Planned: multi-account publishing and analytics</li></ul><span className="advert-plan-action">7-day free trial</span></article>
+              <article className="advert-plan-card"><span className="advert-plan-name">BUSINESS</span><h3>Business</h3><div className="advert-price">₦15,000 <small>/ month</small></div><p>For teams managing multiple brands.</p><ul><li>100 text generations / day</li><li>25 AI images / day</li><li>25 video scripts / day</li><li>Highest campaign planning and creative workflow tier</li><li>Planned: multi-brand teams and advanced reporting</li></ul><span className="advert-plan-action">7-day free trial</span></article>
             </div>
             <p className="advert-pricing-disclaimer">Launch pricing preview. Subscriptions, trial activation and automatic publishing are not enabled yet. Social publishing will only be available through supported official platform integrations after account authorisation.</p>
           </div>
