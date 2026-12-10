@@ -168,6 +168,8 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
   const [graphicBusy, setGraphicBusy] = useState(false);
   const voiceModeRef = useRef(false);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const voiceProcessingRef = useRef(false);
   const videoPreviews = useMemo(() => files.filter(file => file.type.startsWith('video/')).map(file => ({ name: file.name, url: URL.createObjectURL(file) })), [files]);
 
   useEffect(() => () => { videoPreviews.forEach(item => URL.revokeObjectURL(item.url)); }, [videoPreviews]);
@@ -593,14 +595,13 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           if (speech.data instanceof Blob && speech.data.size > 0) {
             const audioUrl = URL.createObjectURL(speech.data);
             const audio = new Audio(audioUrl);
-            audio.onended = () => {
+            voiceAudioRef.current = audio;
+            const releaseAudio = () => {
               URL.revokeObjectURL(audioUrl);
-              if (voiceModeRef.current) startStudyVoice();
+              if (voiceAudioRef.current === audio) voiceAudioRef.current = null;
             };
-            audio.onerror = () => {
-              URL.revokeObjectURL(audioUrl);
-              if (voiceModeRef.current) startStudyVoice();
-            };
+            audio.onended = releaseAudio;
+            audio.onerror = releaseAudio;
             await audio.play();
             usedElevenLabs = true;
           }
@@ -671,25 +672,64 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     const browser = window as Window & { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
     const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
     if (!Recognition) { setError('Voice conversation needs a supported browser such as Chrome. Allow microphone access and try again.'); return; }
+    if (speechRef.current || !voiceModeRef.current) return;
     const recognition = new Recognition();
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.interimResults = true;
     recognition.lang = speechLanguage;
     recognition.onresult = event => {
       let transcript = '';
+      let heardSpeech = false;
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        if (event.results[index].isFinal) transcript += event.results[index][0].transcript;
+        const result = event.results[index];
+        const words = result[0].transcript.trim();
+        if (words) heardSpeech = true;
+        if (result.isFinal) transcript += words + ' ';
+      }
+      // Barge-in: stop the tutor's current spoken reply as soon as the learner
+      // starts speaking, then send the completed interruption as the next turn.
+      if (heardSpeech && voiceAudioRef.current && !voiceAudioRef.current.paused) {
+        voiceAudioRef.current.pause();
+        voiceAudioRef.current.currentTime = 0;
+        voiceAudioRef.current = null;
+      }
+      if (heardSpeech && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
       }
       if (transcript.trim()) {
-        if (voiceModeRef.current) void sendStudyMessage(transcript.trim());
-        else setInput(current => current ? current + ' ' + transcript.trim() : transcript.trim());
+        if (voiceModeRef.current && !voiceProcessingRef.current) {
+          voiceProcessingRef.current = true;
+          void sendStudyMessage(transcript.trim()).finally(() => { voiceProcessingRef.current = false; });
+        } else if (!voiceModeRef.current) {
+          setInput(current => current ? current + ' ' + transcript.trim() : transcript.trim());
+        }
       }
     };
-    recognition.onerror = () => { setListening(false); setError('Microphone access failed. Please allow microphone permission.'); };
-    recognition.onend = () => setListening(false);
+    recognition.onerror = event => {
+      setListening(false);
+      if (event && (event as unknown as { error?: string }).error === 'not-allowed') {
+        setError('Microphone permission is blocked. Allow microphone access for this site, then start Voice conversation again.');
+      }
+    };
+    recognition.onend = () => {
+      if (speechRef.current === recognition) speechRef.current = null;
+      setListening(false);
+      // Mobile Chrome may close a recognition session between utterances.
+      // Reopen it while voice mode is active, including while the tutor speaks,
+      // so the learner can interrupt naturally.
+      if (voiceModeRef.current) {
+        window.setTimeout(() => {
+          if (voiceModeRef.current && !speechRef.current) startStudyVoice();
+        }, 300);
+      }
+    };
     speechRef.current = recognition;
     setListening(true);
-    try { recognition.start(); } catch { setListening(false); setError('Could not start the microphone. Try again.'); }
+    try { recognition.start(); } catch {
+      speechRef.current = null;
+      setListening(false);
+      setError('Could not start the microphone. Check microphone permission and try again.');
+    }
   }
 
   function toggleStudyVoice() {
@@ -699,12 +739,15 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       speechRef.current?.stop();
       speechRef.current = null;
       setListening(false);
+      voiceAudioRef.current?.pause();
+      voiceAudioRef.current = null;
       window.speechSynthesis?.cancel();
       return;
     }
     if (!('speechSynthesis' in window)) { setError('Spoken replies are not supported in this browser.'); return; }
     voiceModeRef.current = true;
     setVoiceMode(true);
+    setError('');
     startStudyVoice();
   }
 
