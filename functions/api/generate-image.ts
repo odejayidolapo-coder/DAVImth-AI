@@ -40,7 +40,7 @@ export async function onRequestPost(context: {
     return json({ error: "Describe the image you want to create." }, 400);
   }
 
-  const prompt = body.prompt.trim();
+  const prompt = body.prompt.trim() + "\\n\\nRender no readable text, letters, numbers, captions, logos, watermarks or pseudo-typography. Leave clear negative space for accurate editable text overlays to be added separately. Do not create gibberish text or fake interface labels.";
   if (prompt.length > 2048) {
     return json({ error: "The image description is too long. Please shorten it and try again." }, 400);
   }
