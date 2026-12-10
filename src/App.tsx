@@ -1418,8 +1418,8 @@ function App() {
   }
 
   async function approveSocialImageConcept() {
-    const promptMatch = socialImageConcept.match(/IMAGE PROMPT\\s*[:\\-]?\\s*([\\s\\S]+)/i);
-    const approvedPrompt = promptMatch?.[1]?.trim();
+    const promptMatch = socialImageConcept.match(/IMAGE\\s+PROMPT\\s*[:\\-]?\\s*([\\s\\S]+)/i);
+    const approvedPrompt = promptMatch?.[1]?.trim() || socialImageConcept.split(/IMAGE\\s+PROMPT\\s*[:\\-]?/i)[1]?.trim();
     if (!approvedPrompt) { setSocialNotice('The image prompt is missing. Please create the concept again.'); return; }
     setSocialAiBusy(true);
     setSocialNotice('Creating the image from your approved concept...');
