@@ -138,6 +138,7 @@ const APP_LANGUAGE_OPTIONS = [
   { value: 'Igbo', label: 'Igbo', instruction: 'Reply in standard, natural Igbo. Use correct orthography and diacritics where appropriate. If uncertain, use simpler correct wording rather than inventing words.' },
   { value: 'Hausa', label: 'Hausa', instruction: 'Reply in standard, natural Hausa. Use correct spelling and appropriate script. If uncertain, use simpler correct wording rather than inventing words.' },
 ] as const;
+const STUDY_SPEECH_LANGUAGE: Record<string, string> = { English: 'en-NG', 'Nigerian Pidgin': 'pcm-NG', 'Yorùbá': 'yo-NG', Igbo: 'ig-NG', Hausa: 'ha-NG' };
 const LANGUAGE_STORAGE_KEY = 'davimth-preferred-language-v1';
 function readPreferredLanguage(): string {
   try {
@@ -180,9 +181,9 @@ function StudyBuddy({ user, authLoading, authError, onSignIn, preferredLanguage 
   const [classroomOpen, setClassroomOpen] = useState(false);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState('');
-  const [speechLanguage, setSpeechLanguage] = useState(() => ({ English: 'en-NG', 'Nigerian Pidgin': 'pcm-NG', 'Yorùbá': 'yo-NG', Igbo: 'ig-NG', Hausa: 'ha-NG' }[preferredLanguage] || 'en-NG'));
+  const [speechLanguage, setSpeechLanguage] = useState(() => STUDY_SPEECH_LANGUAGE[preferredLanguage] || 'en-NG');
   useEffect(() => {
-    const languageCode = ({ English: 'en-NG', 'Nigerian Pidgin': 'pcm-NG', 'Yorùbá': 'yo-NG', Igbo: 'ig-NG', Hausa: 'ha-NG' } as Record<string, string>)[preferredLanguage] || 'en-NG';
+    const languageCode = STUDY_SPEECH_LANGUAGE[preferredLanguage] || 'en-NG';
     setSpeechLanguage(languageCode);
   }, [preferredLanguage]);
   const [translationTarget, setTranslationTarget] = useState('en');
