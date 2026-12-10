@@ -1166,3 +1166,72 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .study-quiz-record>strong{font-size:12px;color:#f3f7ff}
 .study-quiz-record>div{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .study-quiz-record label{display:grid;gap:6px;color:#c5d5e9;font-size:10px;font-weight:700}
+
+
+/* DAVIMTH Advert Studio — isolated visual layer */
+.social-page { width: min(100% - 40px, 1120px); }
+.advert-hero {
+  position: relative; display: flex; align-items: center; justify-content: space-between;
+  min-height: 220px; overflow: hidden; padding: 30px 34px; margin: 0 0 18px;
+  border: 1px solid rgba(194, 157, 82, .28); border-radius: 20px;
+  background: radial-gradient(ellipse at 85% 45%, rgba(193,153,76,.18), transparent 36%), linear-gradient(115deg,#111d32 0%,#142844 58%,#172238 100%);
+}
+.advert-hero-copy { position: relative; z-index: 1; max-width: 650px; }
+.advert-kicker { display: inline-flex; align-items: center; gap: 7px; color: #d9b66e; font-size: 9px; font-weight: 800; letter-spacing: 1.8px; }
+.advert-hero h2 { margin: 13px 0 9px; font: 800 clamp(27px,4vw,39px)/1.15 Manrope,sans-serif; letter-spacing: -1.3px; color: #f1f4fa; }
+.advert-hero h2 span { color: #e2bd70; }
+.advert-hero p { max-width: 520px; margin: 0; color: #aab8cc; font-size: 13px; line-height: 1.7; }
+.advert-hero-points { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 20px; }
+.advert-hero-points span { display: inline-flex; align-items: center; gap: 6px; color: #cbd6e5; font-size: 10px; }
+.advert-hero-points svg { color: #e0bd75; }
+.advert-hero-orb { position: relative; width: 160px; height: 160px; flex: 0 0 160px; display: grid; place-items: center; margin: 0 26px 0 18px; }
+.advert-hero-orb > div { width: 82px; height: 82px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px solid rgba(225,190,117,.55); border-radius: 25px; color: #f0cf89; background: linear-gradient(145deg,#31476a,#111d32); box-shadow: 0 0 42px rgba(220,177,96,.17); z-index: 1; }
+.advert-hero-orb strong { font: 800 13px Manrope,sans-serif; letter-spacing: 2px; }
+.advert-hero-orb i { position: absolute; inset: 4px; border: 1px solid rgba(218,183,112,.22); border-radius: 50%; }
+.advert-hero-orb i:nth-child(2) { inset: 19px; border-style: dashed; }
+.advert-hero-orb i:nth-child(3) { inset: -10px; border-color: rgba(113,157,218,.15); }
+.advert-stats-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin-bottom: 23px; }
+.advert-stat { padding: 16px 18px; border: 1px solid #293a54; border-radius: 14px; background: rgba(17,27,45,.78); }
+.advert-stat span,.advert-stat small { display: block; color: #91a0b7; font-size: 10px; }
+.advert-stat strong { display: block; margin: 7px 0 3px; color: #f0cf89; font: 800 25px Manrope,sans-serif; }
+.advert-stat small { color: #6f819d; font-size: 9px; }
+.advert-pricing-section { margin: 27px 0 18px; padding: 23px; border: 1px solid #293a54; border-radius: 17px; background: rgba(14,23,39,.72); }
+.advert-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+.advert-section-heading h2 { margin: 6px 0 4px; color: #eef2fa; font: 800 21px Manrope,sans-serif; }
+.advert-section-heading p { margin: 0; color: #8998af; font-size: 11px; }
+.advert-trial-note { padding: 7px 10px; border: 1px solid rgba(213,177,103,.28); border-radius: 20px; color: #e2c17f; font-size: 10px; white-space: nowrap; }
+.advert-pricing-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 11px; }
+.advert-plan-card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 17px 15px; border: 1px solid #30415b; border-radius: 13px; background: #101a2b; }
+.advert-plan-featured { border-color: rgba(222,187,111,.7); background: linear-gradient(155deg,rgba(87,69,39,.24),#111b2d 65%); }
+.advert-plan-name { color: #d9b66e; font-size: 9px; font-weight: 800; letter-spacing: 1.5px; }
+.advert-plan-card h3 { margin: 8px 0 3px; color: #f0f3f9; font: 700 17px Manrope,sans-serif; }
+.advert-price { margin: 5px 0; color: #f3d18a; font: 800 23px Manrope,sans-serif; white-space: nowrap; }
+.advert-price small { color: #8796ad; font: 400 9px 'DM Sans',sans-serif; }
+.advert-plan-card > p { min-height: 29px; margin: 2px 0 12px; color: #8796ad; font-size: 10px; line-height: 1.5; }
+.advert-plan-card ul { display: grid; gap: 9px; min-height: 120px; margin: 0 0 15px; padding: 0; list-style: none; }
+.advert-plan-card li { position: relative; padding-left: 15px; color: #c0ccdc; font-size: 10px; line-height: 1.4; }
+.advert-plan-card li:before { content: '✓'; position: absolute; left: 0; color: #d9b66e; }
+.advert-plan-action { display: block; margin-top: auto; padding: 9px 8px; border: 1px solid #45536a; border-radius: 8px; color: #d7e0ed; font-size: 10px; font-weight: 700; text-align: center; }
+.advert-plan-featured .advert-plan-action { border-color: #c9a45d; color: #f0d18d; background: rgba(201,164,93,.1); }
+.advert-recommended { position: absolute; top: -9px; right: 10px; padding: 4px 7px; border-radius: 9px; color: #172033; background: #dfbd76; font-size: 8px; font-weight: 900; letter-spacing: .6px; }
+.advert-pricing-disclaimer { margin: 13px 0 0; color: #77879f; font-size: 9px; line-height: 1.6; }
+@media (max-width: 900px) {
+  .advert-pricing-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .advert-stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+  .social-page { width: min(100% - 24px, 1120px); padding-top: 25px; }
+  .advert-hero { min-height: 0; padding: 22px 19px; }
+  .advert-hero-orb { width: 74px; height: 74px; flex-basis: 74px; margin: 0 0 0 8px; }
+  .advert-hero-orb > div { width: 48px; height: 48px; border-radius: 15px; }
+  .advert-hero-orb svg { width: 18px; height: 18px; }
+  .advert-hero-orb strong { font-size: 9px; }
+  .advert-hero-points { gap: 8px 12px; }
+  .advert-hero-points span { font-size: 9px; }
+  .advert-section-heading { align-items: flex-start; flex-direction: column; }
+  .advert-pricing-section { padding: 16px 12px; }
+  .advert-pricing-grid { gap: 8px; }
+  .advert-plan-card { padding: 13px 10px; }
+  .advert-price { font-size: 19px; }
+  .advert-plan-card ul { min-height: 145px; }
+}
