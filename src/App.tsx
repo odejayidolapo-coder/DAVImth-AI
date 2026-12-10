@@ -868,6 +868,7 @@ function App() {
   const [savingRecord, setSavingRecord] = useState(false);
   const [socialMode, setSocialMode] = useState<SocialMode>('manual');
   const [socialPlatform, setSocialPlatform] = useState('Facebook');
+  const [socialLanguage, setSocialLanguage] = useState('Auto-detect');
   const [socialContent, setSocialContent] = useState('');
   const [socialSchedule, setSocialSchedule] = useState('');
   const [socialDrafts, setSocialDrafts] = useState<SocialDraft[]>(readSocialDrafts);
@@ -1386,7 +1387,7 @@ function App() {
     setSocialAiBusy(true);
     setSocialNotice('DAVImth is creating the requested content, not repeating your instruction...');
     try {
-      const response = await api.post('/api/social-assist', { action, platform: socialPlatform, brief, caption: socialContent, feedback });
+      const response = await api.post('/api/social-assist', { action, platform: socialPlatform, brief, caption: socialContent, feedback, language: socialLanguage });
       const output = response.data?.text;
       if (typeof output !== 'string' || !output.trim()) throw new Error('No content returned');
       if (action === 'video-plan') setSocialGeneratedPlan(output.trim());
@@ -1405,7 +1406,7 @@ function App() {
     setSocialAiBusy(true);
     setSocialNotice('DAVImth is preparing an image concept for your approval...');
     try {
-      const response = await api.post('/api/social-assist', { action: 'image-concept', platform: socialPlatform, brief, caption: socialContent });
+      const response = await api.post('/api/social-assist', { action: 'image-concept', platform: socialPlatform, brief, caption: socialContent, language: socialLanguage });
       const concept = response.data?.text;
       if (typeof concept !== 'string' || !concept.trim()) throw new Error('No image concept returned');
       setSocialImageConcept(concept.trim());
@@ -1649,7 +1650,7 @@ function App() {
           <div className="social-mode-card"><div className="panel-heading"><h2>Choose how to manage posts</h2><span>Switch whenever you need</span></div><div className="social-mode-switch"><button type="button" className={socialMode === 'manual' ? 'active' : ''} onClick={() => setSocialMode('manual')}><ClipboardList size={16} /> Manual publishing</button><button type="button" className={socialMode === 'approval' ? 'active' : ''} onClick={() => setSocialMode('approval')}><CheckCircle2 size={16} /> Approval workflow</button></div><p>{socialMode === 'manual' ? 'DAVImth helps write and save your post. You copy it and publish it yourself on the social platform.' : 'DAVImth saves posts in an approval queue. You review and approve each post. Approval here does not publish it until an official platform connection is configured.'}</p></div>
           <div className="business-panel social-ai-panel">
             <div className="panel-heading"><h2><Sparkles size={18} /> AI Content Creator</h2><span>Understand the brief. Create the actual advert.</span></div>
-            <label htmlFor="social-brief">What are you promoting?</label>
+            <label htmlFor="social-language">Content language</label>\n            <select id="social-language" value={socialLanguage} onChange={event => setSocialLanguage(event.target.value)}><option>Auto-detect</option><option>English</option><option>Yoruba</option><option>Igbo</option><option>Hausa</option><option>French</option><option>Spanish</option><option>Portuguese</option><option>Arabic</option></select>\n            <p className="social-media-hint">DAVImth checks spelling, grammar and natural wording before showing generated content. Choose a language or let it follow your brief.</p>\n            <label htmlFor="social-brief">What are you promoting?</label>
             <textarea id="social-brief" value={socialBrief} onChange={event => setSocialBrief(event.target.value)} rows={3} maxLength={1200} placeholder="Example: DAVIMART is promoting affordable fashion and electronics in Ikorodu..." />
             <div className="social-ai-actions">
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('caption')}><Sparkles size={15} /> AI caption</button>
