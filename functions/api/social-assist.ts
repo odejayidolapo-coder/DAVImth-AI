@@ -101,11 +101,14 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
 
   if (body.action === "chat") {
     if (!Array.isArray(body.conversation) || body.conversation.length < 1 || body.conversation.length > 12) return json({ error: "Send a conversation with 1–12 messages." }, 400);
+    let conversationCharacters = 0;
     for (const item of body.conversation) {
       if (!item || typeof item !== "object") return json({ error: "A conversation message is invalid." }, 400);
       const message = item as { role?: unknown; content?: unknown };
-      if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" || !message.content.trim() || message.content.length > 2500) return json({ error: "A conversation message has invalid content or is too long (maximum 10,000 characters)." }, 400);
+      if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string" || !message.content.trim() || message.content.length > 10000) return json({ error: "Each message must contain between 1 and 10,000 characters." }, 400);
+      conversationCharacters += message.content.length;
     }
+    if (conversationCharacters > 18000) return json({ error: "This conversation is too long. Start a new advert or send a shorter background brief (maximum 18,000 characters across recent messages)." }, 400);
     if ((body.conversation[body.conversation.length - 1] as { role?: unknown }).role !== "user") return json({ error: "The latest conversation message must be from you." }, 400);
   }
 
@@ -140,7 +143,8 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
         return `${message.role === "user" ? "USER" : "DAVIMTH"}: ${message.content.trim()}`;
       }),
       `ADVERT TYPE AND EXTRA DETAILS: ${body.brief.trim()}`,
-      "Respond to the latest user message as a natural chat assistant. The user may be asking a question, supplying details, or requesting a revision."
+      "Respond to the latest user message as a natural chat assistant. The user may be asking a question, supplying details, or requesting a revision.",
+      "MASTER-PROMPT HANDLING: If the user pastes a project/master prompt, treat it as background reference only. Never ask them to repeat or shorten it unless it exceeds the stated limit. Do not turn its instructions into advert copy. If it identifies DAVIMART, use the DAVIMART brand context. If the user asks to promote DAVIMART generally, create a marketplace/brand campaign featuring products, services and properties; do not ask them to name one product. If they have only pasted background instructions without asking for a specific advert, briefly confirm the context and ask what campaign they want to create."
     ] : []),
     caption ? `CURRENT CAPTION TO WORK ON:\n${caption}` : "",
     feedback ? `USER'S REQUIRED CORRECTION:\n${feedback}` : "",
