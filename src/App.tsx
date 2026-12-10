@@ -152,8 +152,8 @@ const starterPrompts = [
 ];
 
 
-type StudyBuddyProps = { user: User | null; authLoading: boolean; authError: string; onSignIn: () => void };
-function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps) {
+type StudyBuddyProps = { user: User | null; authLoading: boolean; authError: string; onSignIn: () => void; preferredLanguage: string };
+function StudyBuddy({ user, authLoading, authError, onSignIn, preferredLanguage }: StudyBuddyProps) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [accessLoading, setAccessLoading] = useState(false);
   const [subject, setSubject] = useState('Computer Science');
@@ -180,7 +180,11 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
   const [classroomOpen, setClassroomOpen] = useState(false);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState('');
-  const [speechLanguage, setSpeechLanguage] = useState('en-NG');
+  const [speechLanguage, setSpeechLanguage] = useState(() => ({ English: 'en-NG', 'Nigerian Pidgin': 'pcm-NG', 'Yorùbá': 'yo-NG', Igbo: 'ig-NG', Hausa: 'ha-NG' }[preferredLanguage] || 'en-NG'));
+  useEffect(() => {
+    const languageCode = ({ English: 'en-NG', 'Nigerian Pidgin': 'pcm-NG', 'Yorùbá': 'yo-NG', Igbo: 'ig-NG', Hausa: 'ha-NG' } as Record<string, string>)[preferredLanguage] || 'en-NG';
+    setSpeechLanguage(languageCode);
+  }, [preferredLanguage]);
   const [translationTarget, setTranslationTarget] = useState('en');
   const [lastTranscript, setLastTranscript] = useState('');
   const [translatedTranscript, setTranslatedTranscript] = useState('');
@@ -591,7 +595,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     await saveStudySession(next, { silent: true });
     try {
       const response = await api.post('/api/study/tutor', {
-        subject, level, topic, messages: next.slice(-12), images, audios, audioLanguage: speechLanguage, responseLanguage: speechLanguage,
+        subject, level, topic, messages: next.slice(-12), images, audios, audioLanguage: speechLanguage, responseLanguage: preferredLanguage,
       });
       const reply = response.data?.reply;
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('The tutor returned an empty answer.');
@@ -1656,7 +1660,7 @@ function App() {
           </div>
         </>}
 
-        {activeTab === 'study' && <StudyBuddy user={user} authLoading={authLoading} authError={authError} onSignIn={signIn} />}
+        {activeTab === 'study' && <StudyBuddy user={user} authLoading={authLoading} authError={authError} onSignIn={signIn} preferredLanguage={preferredLanguage} />}
         {activeTab === 'autonomy' && <AutonomyCenter user={user} onSignIn={signIn} />}
 
         {activeTab === 'social' && <section className="studio-page social-page">
