@@ -57,6 +57,7 @@ type Conversation = { id: string; title: string; messages: Message[]; updatedAt:
 const CHAT_KEY = 'davimth-conversations-v1';
 type StudioTab = 'chat' | 'image' | 'video' | 'business' | 'social' | 'support' | 'study' | 'autonomy';
 type SocialMode = 'manual' | 'approval';
+type SocialChatMessage = { role: 'user' | 'assistant'; content: string };
 type SocialDraft = { id: string; platform: string; content: string; mode: SocialMode; schedule: string; status: 'Draft' | 'Awaiting approval' | 'Approved'; createdAt: number; mediaName?: string; mediaType?: string; mediaSize?: number };
 const SOCIAL_DRAFTS_KEY = 'davimth-social-drafts-v1';
 const SOCIAL_MEDIA_DB = 'davimth-social-media-v1';
@@ -894,6 +895,9 @@ function App() {
   const [socialMediaPreview, setSocialMediaPreview] = useState('');
   const [savedSocialMedia, setSavedSocialMedia] = useState<Record<string, string>>({});
   const [socialBrief, setSocialBrief] = useState('');
+  const [socialAdType, setSocialAdType] = useState('One product');
+  const [socialChatInput, setSocialChatInput] = useState('');
+  const [socialChatMessages, setSocialChatMessages] = useState<SocialChatMessage[]>([]);
   const [socialAiFeedback, setSocialAiFeedback] = useState('');
   const [socialAiBusy, setSocialAiBusy] = useState(false);
   const [socialGeneratedPlan, setSocialGeneratedPlan] = useState('');
@@ -1408,6 +1412,43 @@ function App() {
     } finally { setImageBusy(false); }
   }
 
+  async function sendSocialChatMessage(event: FormEvent) {
+    event.preventDefault();
+    const message = socialChatInput.trim();
+    if (!message || socialAiBusy) return;
+    const nextMessages: SocialChatMessage[] = [...socialChatMessages, { role: 'user', content: message }].slice(-12);
+    setSocialChatMessages(nextMessages);
+    setSocialChatInput('');
+    setSocialAiBusy(true);
+    setSocialNotice('');
+    try {
+      const response = await api.post('/api/social-assist', {
+        action: 'chat',
+        platform: socialPlatform,
+        brief: `Advert type: ${socialAdType}. Additional business/product details: ${socialBrief.trim() || 'Not supplied yet.'}`,
+        conversation: nextMessages,
+        language: socialLanguage === 'Auto-detect' ? preferredLanguage : socialLanguage,
+      });
+      const output = response.data?.text;
+      if (typeof output !== 'string' || !output.trim()) throw new Error('No reply returned');
+      setSocialChatMessages(current => [...current, { role: 'assistant', content: output.trim() }].slice(-14));
+      setSocialNotice('DAVImth replied. Continue the conversation or use a finished caption in your post.');
+    } catch (err) {
+      const failure = err as { response?: { data?: { error?: string } } };
+      setSocialChatMessages(current => [...current, { role: 'assistant', content: failure.response?.data?.error || 'I could not complete that request. Please try again.' }].slice(-14));
+    } finally { setSocialAiBusy(false); }
+  }
+
+  function startNewSocialAdvert() {
+    setSocialChatMessages([]);
+    setSocialChatInput('');
+    setSocialBrief('');
+    setSocialContent('');
+    setSocialImageConcept('');
+    setSocialGeneratedPlan('');
+    setSocialNotice('Started a new advert. This workspace will focus on one item per advert.');
+  }
+
   async function generateSocialText(action: 'caption' | 'hashtags' | 'format' | 'video-plan' | 'image-concept' | 'improve', feedback = '') {
     const brief = socialBrief.trim() || socialContent.trim();
     if (!brief) { setSocialNotice('First describe the product, service, offer or idea you want to promote.'); return; }
@@ -1682,11 +1723,30 @@ function App() {
           <div className="social-mode-card"><div className="panel-heading"><h2>Choose how to manage posts</h2><span>Switch whenever you need</span></div><div className="social-mode-switch"><button type="button" className={socialMode === 'manual' ? 'active' : ''} onClick={() => setSocialMode('manual')}><ClipboardList size={16} /> Manual publishing</button><button type="button" className={socialMode === 'approval' ? 'active' : ''} onClick={() => setSocialMode('approval')}><CheckCircle2 size={16} /> Approval workflow</button></div><p>{socialMode === 'manual' ? 'DAVImth helps write and save your post. You copy it and publish it yourself on the social platform.' : 'DAVImth saves posts in an approval queue. You review and approve each post. Approval here does not publish it until an official platform connection is configured.'}</p></div>
           <div className="business-panel social-ai-panel">
             <div className="panel-heading"><h2><Sparkles size={18} /> AI Content Creator</h2><span>Understand the brief. Create the actual advert.</span></div>
-            <label htmlFor="social-language">Content language</label>
-            <select id="social-language" value={socialLanguage} onChange={event => setSocialLanguage(event.target.value)}><option>Auto-detect</option><option>English</option><option>Yoruba</option><option>Igbo</option><option>Hausa</option><option>French</option><option>Spanish</option><option>Portuguese</option><option>Arabic</option></select>
-            <p className="social-media-hint">DAVImth checks spelling, grammar and natural wording before showing generated content. Choose a language or let it follow your brief.</p>
-            <label htmlFor="social-brief">What are you promoting?</label>
-            <textarea id="social-brief" value={socialBrief} onChange={event => setSocialBrief(event.target.value)} rows={3} maxLength={1200} placeholder="Example: DAVIMART is promoting affordable fashion and electronics in Ikorodu..." />
+            <div className="social-chat-intro">
+              <p>Chat with DAVImth like you chat with an AI assistant. Describe one item, answer any follow-up question, and ask for changes naturally.</p>
+              <div className="social-chat-toolbar">
+                <label htmlFor="social-ad-type">This advert is for</label>
+                <select id="social-ad-type" value={socialAdType} onChange={event => setSocialAdType(event.target.value)}>
+                  <option>One product</option><option>One service</option><option>One property</option><option>Brand awareness</option>
+                </select>
+                <button type="button" onClick={startNewSocialAdvert}>New advert</button>
+              </div>
+              <label htmlFor="social-language">Content language</label>
+              <select id="social-language" value={socialLanguage} onChange={event => setSocialLanguage(event.target.value)}><option>Auto-detect</option><option>English</option><option>Yoruba</option><option>Igbo</option><option>Hausa</option><option>French</option><option>Spanish</option><option>Portuguese</option><option>Arabic</option></select>
+              <label htmlFor="social-brief">Extra details (optional)</label>
+              <textarea id="social-brief" value={socialBrief} onChange={event => setSocialBrief(event.target.value)} rows={2} maxLength={1200} placeholder="Paste the item details, verified price, features, location or terms here. One item only." />
+              <div className="social-chat-window" aria-live="polite">
+                {socialChatMessages.length === 0 && <div className="social-chat-empty"><strong>DAVImth Advert Assistant</strong><p>Tell me what you want to advertise. I can ask a question, write the advert, suggest a visual, and revise it when you give feedback.</p><span>Example: “Create a Facebook advert for this phone. Focus on its camera and battery.”</span></div>}
+                {socialChatMessages.map((message, index) => <div className={`social-chat-message ${message.role}`} key={index}><strong>{message.role === 'user' ? 'You' : 'DAVImth'}</strong><p>{message.content}</p>{message.role === 'assistant' && <button type="button" onClick={() => { setSocialContent(message.content); setSocialNotice('Assistant reply copied into the post caption. Review and edit it before saving.'); }}>Use reply as caption</button>}</div>)}
+                {socialAiBusy && <div className="social-chat-message assistant"><strong>DAVImth</strong><p>Thinking about your advert…</p></div>}
+              </div>
+              <form className="social-chat-compose" onSubmit={sendSocialChatMessage}>
+                <textarea aria-label="Message DAVImth Advert Assistant" value={socialChatInput} onChange={event => setSocialChatInput(event.target.value)} rows={2} maxLength={2500} placeholder="Message DAVImth… e.g. Make the opening stronger and keep the price unchanged." />
+                <button type="submit" disabled={socialAiBusy || !socialChatInput.trim()}><ArrowUp size={16} /> Send</button>
+              </form>
+            </div>
+            <p className="social-media-hint">The assistant creates one advert at a time. It will not invent prices, discounts, availability, product specifications, reviews or delivery promises. Review all drafts before publishing.</p>
             <div className="social-ai-actions">
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('caption')}><Sparkles size={15} /> AI caption</button>
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('hashtags')}># Hashtags</button>
