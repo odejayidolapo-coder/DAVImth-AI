@@ -879,6 +879,7 @@ function App() {
   const [socialAiFeedback, setSocialAiFeedback] = useState('');
   const [socialAiBusy, setSocialAiBusy] = useState(false);
   const [socialGeneratedPlan, setSocialGeneratedPlan] = useState('');
+  const [socialImageConcept, setSocialImageConcept] = useState('');
   const [editingSocialDraftId, setEditingSocialDraftId] = useState<string | null>(null);
   const [supportBusinessName, setSupportBusinessName] = useState('');
   const [supportDescription, setSupportDescription] = useState('');
@@ -1378,7 +1379,7 @@ function App() {
     } finally { setImageBusy(false); }
   }
 
-  async function generateSocialText(action: 'caption' | 'hashtags' | 'format' | 'video-plan' | 'improve', feedback = '') {
+  async function generateSocialText(action: 'caption' | 'hashtags' | 'format' | 'video-plan' | 'image-concept' | 'improve', feedback = '') {
     const brief = socialBrief.trim() || socialContent.trim();
     if (!brief) { setSocialNotice('First describe the product, service, offer or idea you want to promote.'); return; }
     if (action === 'improve' && !socialContent.trim()) { setSocialNotice('Generate or write a caption first, then tell DAVImth what to improve.'); return; }
@@ -1391,7 +1392,7 @@ function App() {
       if (action === 'video-plan') setSocialGeneratedPlan(output.trim());
       else if (action === 'hashtags') setSocialContent(current => `${current.trim()}${current.trim() ? '\\n\\n' : ''}${output.trim()}`);
       else setSocialContent(output.trim());
-      setSocialNotice(action === 'video-plan' ? 'Your video script and storyboard are ready. This is a production plan, not a rendered video file.' : action === 'improve' ? 'Your correction has been applied. Review the updated caption.' : 'Your finished content is ready. Review and edit it before saving.');
+      setSocialNotice(action === 'image-concept' ? 'Image concept ready. Review it, then approve before image generation.' : action === 'video-plan' ? 'Your video script and storyboard are ready. This is a production plan, not a rendered video file.' : action === 'improve' ? 'Your correction has been applied. Review the updated caption.' : 'Your finished content is ready. Review and edit it before saving.');
     } catch (err) {
       const failure = err as { response?: { data?: { error?: string } } };
       setSocialNotice(failure.response?.data?.error || 'AI content generation is temporarily unavailable. Please try again.');
@@ -1400,11 +1401,29 @@ function App() {
 
   async function generateSocialImage() {
     const brief = socialBrief.trim() || socialContent.trim();
-    if (!brief) { setSocialNotice('Describe the product or campaign before creating an image.'); return; }
+    if (!brief) { setSocialNotice('Describe the product or campaign before planning an image.'); return; }
     setSocialAiBusy(true);
-    setSocialNotice('Creating your marketing image...');
+    setSocialNotice('DAVImth is preparing an image concept for your approval...');
     try {
-      const response = await api.post('/api/generate-image', { prompt: `Create a polished social media marketing visual for ${socialPlatform}. Campaign brief: ${brief}. Use a clean professional composition, strong visual hierarchy and no fake logos or unreadable text.` });
+      const response = await api.post('/api/social-assist', { action: 'image-concept', platform: socialPlatform, brief, caption: socialContent });
+      const concept = response.data?.text;
+      if (typeof concept !== 'string' || !concept.trim()) throw new Error('No image concept returned');
+      setSocialImageConcept(concept.trim());
+      setSocialNotice('Review the proposed image concept below. No image has been created yet.');
+    } catch (err) {
+      const failure = err as { response?: { data?: { error?: string } } };
+      setSocialNotice(failure.response?.data?.error || 'The image concept could not be prepared. Please try again.');
+    } finally { setSocialAiBusy(false); }
+  }
+
+  async function approveSocialImageConcept() {
+    const promptMatch = socialImageConcept.match(/IMAGE PROMPT\\s*[:\\-]?\\s*([\\s\\S]+)/i);
+    const approvedPrompt = promptMatch?.[1]?.trim();
+    if (!approvedPrompt) { setSocialNotice('The image prompt is missing. Please create the concept again.'); return; }
+    setSocialAiBusy(true);
+    setSocialNotice('Creating the image from your approved concept...');
+    try {
+      const response = await api.post('/api/generate-image', { prompt: `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt}. Do not add new claims, prices, discounts, logos or readable text. Follow the approved concept faithfully.` });
       const data = response.data;
       if (typeof data?.imageData !== 'string' || !data.imageData) throw new Error('No image returned');
       const binary = atob(data.imageData);
@@ -1412,7 +1431,7 @@ function App() {
       for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
       const mimeType = typeof data.mimeType === 'string' ? data.mimeType : 'image/png';
       chooseSocialMedia(new File([bytes], 'davimth-social-creative.png', { type: mimeType }));
-      setSocialNotice('AI marketing image created and attached to your post. Review it before saving.');
+      setSocialNotice('Your approved image has been created and attached. Review it before saving.');
     } catch (err) {
       const failure = err as { response?: { data?: { error?: string } } };
       setSocialNotice(failure.response?.data?.error || 'Image creation is temporarily unavailable. Please try again later.');
@@ -1636,7 +1655,7 @@ function App() {
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('caption')}><Sparkles size={15} /> AI caption</button>
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('hashtags')}># Hashtags</button>
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('format')}>Format for {socialPlatform}</button>
-              <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}><ImagePlus size={15} /> Create image</button>
+              <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}><ImagePlus size={15} /> Plan image first</button>
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('video-plan')}><Video size={15} /> Video script & storyboard</button>
             </div>
             <label htmlFor="social-ai-feedback">Tell DAVImth what to correct or improve</label>
@@ -1646,6 +1665,7 @@ function App() {
               <button type="button" disabled={socialAiBusy || !socialContent.trim()} onClick={() => void generateSocialText('caption')}>Regenerate caption</button>
             </div>
             {socialAiBusy && <p className="social-ai-status">DAVImth is completing your request…</p>}
+            {socialImageConcept && <div className="social-video-plan"><strong>Proposed image concept — review before creation</strong><pre>{socialImageConcept}</pre><div className="social-ai-actions"><button type="button" disabled={socialAiBusy} onClick={() => void approveSocialImageConcept()}><ImagePlus size={15} /> Approve & create image</button><button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}>Revise concept</button></div></div>}
             {socialGeneratedPlan && <div className="social-video-plan"><strong>Video production plan</strong><pre>{socialGeneratedPlan}</pre><button type="button" onClick={() => { setSocialContent(current => `${current.trim()}${current.trim() ? '\\n\\n' : ''}${socialGeneratedPlan}`); setSocialNotice('Video script copied into your post caption.'); }}>Add script to caption</button></div>}
             {socialNotice && <div className="social-ai-notice" role="status">{socialNotice}</div>}
             <p className="social-media-hint">AI results are drafts for you to review. Video script generation creates a production plan, not a rendered video file. Daily package allowances shown below are proposed until account billing and server-side usage tracking are connected.</p>
