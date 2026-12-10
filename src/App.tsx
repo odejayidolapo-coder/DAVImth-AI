@@ -557,8 +557,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
           if (soundtrack) audios.push(soundtrack);
           content += (content ? '\n\n' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + (soundtrack ? '. The soundtrack was extracted for speech transcription.' : '. No extractable soundtrack was available in this browser; visual analysis only.') + ']';
         } else {
-          content += (content ? '\n\n' : '') + 'Study material: ' + file.name + '
-' + await extractStudyDocument(file);
+          content += (content ? '\n\n' : '') + 'Study material: ' + file.name + '\n' + await extractStudyDocument(file);
         }
       }
     } catch (err) {
@@ -586,10 +585,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         ? response.data.transcripts.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim())
         : [];
       const transcriptNote = capturedTranscripts.length
-        ? '
-
-Original transcript (speech recognition; may contain errors):
-' + capturedTranscripts.join('\n\n')
+        ? '\n\nOriginal transcript (speech recognition; may contain errors):\n' + capturedTranscripts.join('\n\n')
         : '';
       setLastTranscript(capturedTranscripts.join('\n\n'));
       setTranslatedTranscript('');
