@@ -1281,3 +1281,33 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   .social-chat-intro { gap: 10px; }
   .social-ai-panel { padding: 16px 12px; }
 }
+
+
+/* Advert Studio assistant reply readability fix — isolated from Study Buddy */
+.social-chat-message.assistant {
+  background: #203854 !important;
+  color: #f8fbff !important;
+  border: 1px solid #496887;
+  opacity: 1 !important;
+  filter: none !important;
+  text-shadow: none !important;
+  -webkit-font-smoothing: antialiased;
+}
+.social-chat-message.assistant strong {
+  color: #dcecff !important;
+  opacity: 1 !important;
+  font-size: 13px;
+  font-weight: 800;
+}
+.social-chat-message.assistant p {
+  color: #f8fbff !important;
+  opacity: 1 !important;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.75;
+  text-shadow: none !important;
+  filter: none !important;
+}
+@media (max-width: 560px) {
+  .social-chat-message.assistant p { font-size: 16px; line-height: 1.75; }
+}
