@@ -83,7 +83,7 @@ async function generateWithFallback(
 
 function safeProviderError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return message.replace(/[\\r\\n]+/g, " ").replace(/(key|token|authorization)\\s*[:=]\\s*\\S+/gi, "$1=[redacted]").slice(0, 240);
+  return message.replace(/[\r\n]+/g, " ").replace(/(key|token|authorization)\s*[:=]\s*\S+/gi, "$1=[redacted]").slice(0, 240);
 }
 
 function json(data: unknown, status = 200) {
