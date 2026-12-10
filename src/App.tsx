@@ -505,7 +505,9 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         const textContent = await page.getTextContent();
         pages.push(textContent.items.map(item => 'str' in item ? item.str : '').join(' '));
       }
-      const result = pages.join('\n\n').trim();
+      const result = pages.join('
+
+').trim();
       if (!result) throw new Error('This PDF has no selectable text. Try a clear image of the page.');
       return result.slice(0, 10000);
     }
@@ -544,20 +546,29 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         if (file.type.startsWith('image/')) {
           const prepared = await image.resizeIfNeeded(file);
           images.push({ data: prepared.data, mimeType: prepared.mimeType });
-          content += (content ? '\n\n' : '') + '[Attached image: ' + file.name + ']';
+          content += (content ? '
+
+' : '') + '[Attached image: ' + file.name + ']';
         } else if (file.type.startsWith('audio/')) {
           if (file.size > 8 * 1024 * 1024) throw new Error('Each audio file must be 8 MB or smaller.');
           audios.push({ data: await fileAsBase64(file), mimeType: file.type || 'audio/webm' });
-          content += (content ? '\n\n' : '') + '[Attached voice recording: ' + file.name + '. Its speech will be transcribed and used in the explanation.]';
+          content += (content ? '
+
+' : '') + '[Attached voice recording: ' + file.name + '. Its speech will be transcribed and used in the explanation.]';
         } else if (file.type.startsWith('video/')) {
           // Analyse the video visually and extract its soundtrack where the browser supports media capture.
           const frames = await extractStudyVideoFrames(file, 4);
           frames.forEach(frame => images.push({ data: frame.data, mimeType: frame.mimeType }));
           const soundtrack = await extractStudyVideoAudio(file);
           if (soundtrack) audios.push(soundtrack);
-          content += (content ? '\n\n' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + (soundtrack ? '. The soundtrack was extracted for speech transcription.' : '. No extractable soundtrack was available in this browser; visual analysis only.') + ']';
+          content += (content ? '
+
+' : '') + '[Video analysed from ' + frames.length + ' sampled keyframes at ' + frames.map(frame => frame.time.toFixed(1) + 's').join(', ') + (soundtrack ? '. The soundtrack was extracted for speech transcription.' : '. No extractable soundtrack was available in this browser; visual analysis only.') + ']';
         } else {
-          content += (content ? '\n\n' : '') + 'Study material: ' + file.name + '\n' + await extractStudyDocument(file);
+          content += (content ? '
+
+' : '') + 'Study material: ' + file.name + '
+' + await extractStudyDocument(file);
         }
       }
     } catch (err) {
@@ -585,9 +596,16 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
         ? response.data.transcripts.filter((value: unknown): value is string => typeof value === 'string' && value.trim()).map((value: string) => value.trim())
         : [];
       const transcriptNote = capturedTranscripts.length
-        ? '\n\nOriginal transcript (speech recognition; may contain errors):\n' + capturedTranscripts.join('\n\n')
+        ? '
+
+Original transcript (speech recognition; may contain errors):
+' + capturedTranscripts.join('
+
+')
         : '';
-      setLastTranscript(capturedTranscripts.join('\n\n'));
+      setLastTranscript(capturedTranscripts.join('
+
+'));
       setTranslatedTranscript('');
       const completedMessages = [...next, { role: 'assistant' as const, content: reply.trim() + transcriptNote }];
       setMessages(completedMessages);
@@ -644,7 +662,9 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
     setTranslationBusy(true); setError('');
     try {
       const names: Record<string,string> = { en:'English', yo:'Yoruba', ig:'Igbo', ha:'Hausa', pcm:'Nigerian Pidgin', fr:'French', ar:'Arabic', es:'Spanish', pt:'Portuguese', sw:'Swahili', de:'German', hi:'Hindi', zh:'Chinese (Mandarin)', ja:'Japanese', ko:'Korean' };
-      const response = await api.post('/api/study/tutor', { subject, level, topic, messages: [{ role:'user', content:'Translate the following transcript into '+(names[translationTarget]||'English')+'. Preserve meaning and speaker intent. Do not summarize or add information. Mark unclear phrases rather than guessing.\\n\\n'+lastTranscript.slice(0,12000) }] });
+      const response = await api.post('/api/study/tutor', { subject, level, topic, messages: [{ role:'user', content:'Translate the following transcript into '+(names[translationTarget]||'English')+'. Preserve meaning and speaker intent. Do not summarize or add information. Mark unclear phrases rather than guessing.\
+\
+'+lastTranscript.slice(0,12000) }] });
       const translated = response.data?.reply;
       if (typeof translated !== 'string' || !translated.trim()) throw new Error('A translation could not be prepared. Please try again.');
       setTranslatedTranscript(translated.trim());
@@ -1228,7 +1248,9 @@ function App() {
         const textContent = await page.getTextContent();
         pages.push(textContent.items.map(item => 'str' in item ? item.str : '').join(' '));
       }
-      const extracted = pages.join('\\n\\n').trim();
+      const extracted = pages.join('\
+\
+').trim();
       if (!extracted) throw new Error('This PDF has no selectable text. Try uploading a clear photo of the page instead.');
       return extracted.slice(0, 12000);
     }
@@ -1313,10 +1335,15 @@ function App() {
         if (file.type.startsWith('image/')) {
           const prepared = await image.resizeIfNeeded(file);
           images.push({ data: prepared.data, mimeType: prepared.mimeType });
-          content += (content ? '\\n\\n' : '') + '[Attached image: ' + file.name + ']';
+          content += (content ? '\
+\
+' : '') + '[Attached image: ' + file.name + ']';
         } else {
           const text = await extractDocumentText(file);
-          content += (content ? '\\n\\n' : '') + 'Attached document: ' + file.name + '\\n' + text;
+          content += (content ? '\
+\
+' : '') + 'Attached document: ' + file.name + '\
+' + text;
         }
       }
     } catch { setErrorMessage('A selected file could not be prepared. Please try another file.'); return; }
@@ -1391,7 +1418,9 @@ function App() {
       const output = response.data?.text;
       if (typeof output !== 'string' || !output.trim()) throw new Error('No content returned');
       if (action === 'video-plan') setSocialGeneratedPlan(output.trim());
-      else if (action === 'hashtags') setSocialContent(current => `${current.trim()}${current.trim() ? '\\n\\n' : ''}${output.trim()}`);
+      else if (action === 'hashtags') setSocialContent(current => `${current.trim()}${current.trim() ? '\
+\
+' : ''}${output.trim()}`);
       else setSocialContent(output.trim());
       setSocialNotice(action === 'image-concept' ? 'Image concept ready. Review it, then approve before image generation.' : action === 'video-plan' ? 'Your video script and storyboard are ready. This is a production plan, not a rendered video file.' : action === 'improve' ? 'Your correction has been applied. Review the updated caption.' : 'Your finished content is ready. Review and edit it before saving.');
     } catch (err) {
@@ -1418,7 +1447,7 @@ function App() {
   }
 
   async function approveSocialImageConcept() {
-    const promptMatch = socialImageConcept.match(/IMAGE\\s+PROMPT\\s*[:\\-]?\\s*([\\s\\S]+)/i);
+    const promptMatch = socialImageConcept.match(/IMAGE\s+PROMPT\s*[:\-]?\s*([\s\S]+)/i);
     const approvedPrompt = promptMatch?.[1]?.trim() || socialImageConcept.split(/IMAGE\\s+PROMPT\\s*[:\\-]?/i)[1]?.trim();
     if (!approvedPrompt) { setSocialNotice('The image prompt is missing. Please create the concept again.'); return; }
     setSocialAiBusy(true);
@@ -1650,7 +1679,10 @@ function App() {
           <div className="social-mode-card"><div className="panel-heading"><h2>Choose how to manage posts</h2><span>Switch whenever you need</span></div><div className="social-mode-switch"><button type="button" className={socialMode === 'manual' ? 'active' : ''} onClick={() => setSocialMode('manual')}><ClipboardList size={16} /> Manual publishing</button><button type="button" className={socialMode === 'approval' ? 'active' : ''} onClick={() => setSocialMode('approval')}><CheckCircle2 size={16} /> Approval workflow</button></div><p>{socialMode === 'manual' ? 'DAVImth helps write and save your post. You copy it and publish it yourself on the social platform.' : 'DAVImth saves posts in an approval queue. You review and approve each post. Approval here does not publish it until an official platform connection is configured.'}</p></div>
           <div className="business-panel social-ai-panel">
             <div className="panel-heading"><h2><Sparkles size={18} /> AI Content Creator</h2><span>Understand the brief. Create the actual advert.</span></div>
-            <label htmlFor="social-language">Content language</label>\n            <select id="social-language" value={socialLanguage} onChange={event => setSocialLanguage(event.target.value)}><option>Auto-detect</option><option>English</option><option>Yoruba</option><option>Igbo</option><option>Hausa</option><option>French</option><option>Spanish</option><option>Portuguese</option><option>Arabic</option></select>\n            <p className="social-media-hint">DAVImth checks spelling, grammar and natural wording before showing generated content. Choose a language or let it follow your brief.</p>\n            <label htmlFor="social-brief">What are you promoting?</label>
+            <label htmlFor="social-language">Content language</label>
+            <select id="social-language" value={socialLanguage} onChange={event => setSocialLanguage(event.target.value)}><option>Auto-detect</option><option>English</option><option>Yoruba</option><option>Igbo</option><option>Hausa</option><option>French</option><option>Spanish</option><option>Portuguese</option><option>Arabic</option></select>
+            <p className="social-media-hint">DAVImth checks spelling, grammar and natural wording before showing generated content. Choose a language or let it follow your brief.</p>
+            <label htmlFor="social-brief">What are you promoting?</label>
             <textarea id="social-brief" value={socialBrief} onChange={event => setSocialBrief(event.target.value)} rows={3} maxLength={1200} placeholder="Example: DAVIMART is promoting affordable fashion and electronics in Ikorodu..." />
             <div className="social-ai-actions">
               <button type="button" disabled={socialAiBusy} onClick={() => void generateSocialText('caption')}><Sparkles size={15} /> AI caption</button>
@@ -1667,7 +1699,9 @@ function App() {
             </div>
             {socialAiBusy && <p className="social-ai-status">DAVImth is completing your request…</p>}
             {socialImageConcept && <div className="social-video-plan"><strong>Proposed image concept — review before creation</strong><pre>{socialImageConcept}</pre><div className="social-ai-actions"><button type="button" disabled={socialAiBusy} onClick={() => void approveSocialImageConcept()}><ImagePlus size={15} /> Approve & create image</button><button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}>Revise concept</button></div></div>}
-            {socialGeneratedPlan && <div className="social-video-plan"><strong>Video production plan</strong><pre>{socialGeneratedPlan}</pre><button type="button" onClick={() => { setSocialContent(current => `${current.trim()}${current.trim() ? '\\n\\n' : ''}${socialGeneratedPlan}`); setSocialNotice('Video script copied into your post caption.'); }}>Add script to caption</button></div>}
+            {socialGeneratedPlan && <div className="social-video-plan"><strong>Video production plan</strong><pre>{socialGeneratedPlan}</pre><button type="button" onClick={() => { setSocialContent(current => `${current.trim()}${current.trim() ? '\
+\
+' : ''}${socialGeneratedPlan}`); setSocialNotice('Video script copied into your post caption.'); }}>Add script to caption</button></div>}
             {socialNotice && <div className="social-ai-notice" role="status">{socialNotice}</div>}
             <p className="social-media-hint">AI results are drafts for you to review. Video script generation creates a production plan, not a rendered video file. Daily package allowances shown below are proposed until account billing and server-side usage tracking are connected.</p>
           </div>
@@ -1701,7 +1735,13 @@ function App() {
               <form className="record-form" onSubmit={saveSupportConfig}>
                 <label htmlFor="support-business-name">Business name</label><input id="support-business-name" value={supportBusinessName} onChange={event => setSupportBusinessName(event.target.value)} placeholder="e.g. DAVITECH" maxLength={100} required />
                 <label htmlFor="support-description">What does this business do?</label><textarea id="support-description" value={supportDescription} onChange={event => setSupportDescription(event.target.value)} rows={3} maxLength={1500} placeholder="Describe products, services and customers..." required />
-                <label htmlFor="support-knowledge">FAQs, prices, opening hours and policies</label><textarea id="support-knowledge" value={supportKnowledge} onChange={event => setSupportKnowledge(event.target.value)} rows={7} maxLength={12000} placeholder={'Example:\nServices: ...\nPrices: ...\nOpening hours: ...\nDelivery: ...\nReturns and refunds: ...\nHuman contact: ...'} />
+                <label htmlFor="support-knowledge">FAQs, prices, opening hours and policies</label><textarea id="support-knowledge" value={supportKnowledge} onChange={event => setSupportKnowledge(event.target.value)} rows={7} maxLength={12000} placeholder={'Example:
+Services: ...
+Prices: ...
+Opening hours: ...
+Delivery: ...
+Returns and refunds: ...
+Human contact: ...'} />
                 <p className="support-hint">Only add information you are comfortable using to answer customers. Never upload passwords, bank details or private customer records.</p>
                 <button className="primary-action" type="submit" disabled={supportSaving || supportLoading}>{supportSaving ? 'Saving assistant...' : <><Check size={16} /> {supportCreating ? 'Create assistant' : 'Save assistant'}</>}</button>
               </form>
