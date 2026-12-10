@@ -131,6 +131,20 @@ function readImageUsage(storageKey = USAGE_KEY) {
     return { date: todayKey(), count: Math.max(0, Number(parsed.count) || 0) };
   } catch { return { date: todayKey(), count: 0 }; }
 }
+const APP_LANGUAGE_OPTIONS = [
+  { value: 'English', label: 'English', instruction: 'Reply in clear, natural English.' },
+  { value: 'Nigerian Pidgin', label: 'Nigerian Pidgin', instruction: 'Reply in natural Nigerian Pidgin. Keep it respectful, clear and easy to understand; do not caricature the language.' },
+  { value: 'Yorùbá', label: 'Yorùbá', instruction: 'Reply in standard, natural Yorùbá. Use correct spelling, tone marks and under-dotted letters where appropriate. If uncertain, use simpler correct wording rather than inventing words.' },
+  { value: 'Igbo', label: 'Igbo', instruction: 'Reply in standard, natural Igbo. Use correct orthography and diacritics where appropriate. If uncertain, use simpler correct wording rather than inventing words.' },
+  { value: 'Hausa', label: 'Hausa', instruction: 'Reply in standard, natural Hausa. Use correct spelling and appropriate script. If uncertain, use simpler correct wording rather than inventing words.' },
+] as const;
+const LANGUAGE_STORAGE_KEY = 'davimth-preferred-language-v1';
+function readPreferredLanguage(): string {
+  try {
+    const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    return APP_LANGUAGE_OPTIONS.some(option => option.value === saved) ? saved! : 'English';
+  } catch { return 'English'; }
+}
 const starterPrompts = [
   'Explain artificial intelligence in simple terms',
   'Help me plan a small online business',
@@ -664,7 +678,7 @@ function StudyBuddy({ user, authLoading, authError, onSignIn }: StudyBuddyProps)
       const prompt = kind === 'teacher'
         ? `Create a photorealistic, friendly ${teacherStyle} for a premium online learning classroom. Professional educator portrait, warm confident expression, smart modest classroom clothing, softly lit modern classroom background, shoulders-up composition, natural skin texture, realistic photography, no text, no watermark.`
         : `Create a beautiful, colourful educational infographic for a ${level} student studying ${subject}, topic: ${topic}. Show one clear accurate chart or diagram with a simple title, labelled shapes and a few short readable labels. Use a polished modern classroom presentation style, bright balanced colours, high contrast, clean layout, no fake data, no watermark.`;
-      const response = await api.post('/api/generate-image', { prompt });
+      const response = await api.post('/api/generate-image', { prompt: `${prompt}\n\nIMAGE TEXT SAFETY: Create the visual without words, letters, numbers, captions, logos, watermarks, fake interface text or typography. Leave clean negative space for accurate editable text to be added separately. The user's preferred content language is ${preferredLanguage}; do not attempt to render that language inside the image.` });
       const data = response.data;
       if (typeof data?.imageData !== 'string' || !data.imageData) throw new Error('The image service did not return an image.');
       const mimeType = typeof data.mimeType === 'string' ? data.mimeType : 'image/png';
@@ -852,6 +866,7 @@ function App() {
   const [errorMessage, setErrorMessage] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<StudioTab>('chat');
+  const [preferredLanguage, setPreferredLanguage] = useState(readPreferredLanguage);
   const [imagePrompt, setImagePrompt] = useState('');
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState('');
@@ -901,6 +916,10 @@ function App() {
   const [supportConversationId, setSupportConversationId] = useState('');
   const [supportConversationLoading, setSupportConversationLoading] = useState(false);
   const [supportStatusBusy, setSupportStatusBusy] = useState('');
+
+  useEffect(() => {
+    try { localStorage.setItem(LANGUAGE_STORAGE_KEY, preferredLanguage); } catch { /* Keep the in-memory preference if storage is unavailable. */ }
+  }, [preferredLanguage]);
 
   useEffect(() => {
     auth.getUser()
@@ -1338,7 +1357,7 @@ function App() {
     setErrorMessage('');
     setBusy(true);
     try {
-      const response = await api.post('/api/chat', { messages: nextMessages.slice(-12), images });
+      const response = await api.post('/api/chat', { messages: nextMessages.slice(-12), images, language: preferredLanguage });
       const reply = response.data?.reply;
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('Empty response');
       const completed = [...nextMessages, { role: 'assistant' as const, content: reply }];
@@ -1396,7 +1415,7 @@ function App() {
     setSocialAiBusy(true);
     setSocialNotice('DAVImth is creating the requested content, not repeating your instruction...');
     try {
-      const response = await api.post('/api/social-assist', { action, platform: socialPlatform, brief, caption: socialContent, feedback, language: socialLanguage });
+      const response = await api.post('/api/social-assist', { action, platform: socialPlatform, brief, caption: socialContent, feedback, language: socialLanguage === 'Auto-detect' ? preferredLanguage : socialLanguage });
       const output = response.data?.text;
       if (typeof output !== 'string' || !output.trim()) throw new Error('No content returned');
       if (action === 'video-plan') setSocialGeneratedPlan(output.trim());
@@ -1417,7 +1436,7 @@ function App() {
     setSocialAiBusy(true);
     setSocialNotice('DAVImth is preparing an image concept for your approval...');
     try {
-      const response = await api.post('/api/social-assist', { action: 'image-concept', platform: socialPlatform, brief, caption: socialContent, language: socialLanguage });
+      const response = await api.post('/api/social-assist', { action: 'image-concept', platform: socialPlatform, brief, caption: socialContent, language: socialLanguage === 'Auto-detect' ? preferredLanguage : socialLanguage });
       const concept = response.data?.text;
       if (typeof concept !== 'string' || !concept.trim()) throw new Error('No image concept returned');
       setSocialImageConcept(concept.trim());
@@ -1436,7 +1455,7 @@ function App() {
     setSocialAiBusy(true);
     setSocialNotice('Creating the image from your approved concept...');
     try {
-      const response = await api.post('/api/generate-image', { prompt: `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt}. Do not add new claims, prices, discounts, logos or readable text. Follow the approved concept faithfully.` });
+      const response = await api.post('/api/generate-image', { prompt: `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt}. Do not add new claims, prices, discounts, logos, letters, numbers, readable text, captions or watermarks. Follow the approved concept faithfully. Leave clean space for a separate editable text overlay in ${preferredLanguage}.` });
       const data = response.data;
       if (typeof data?.imageData !== 'string' || !data.imageData) throw new Error('No image returned');
       const binary = atob(data.imageData);
@@ -1596,6 +1615,7 @@ function App() {
         <header className="topbar">
           <button className="icon-button menu-button" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu size={20} /></button>
           <div className="topbar-title"><span className="status-pulse" /> DAVImth AI <span className="topbar-subtitle">{activeTab === 'chat' ? 'Personal intelligence' : activeTab === 'autonomy' ? 'Autonomous intelligence' : activeTab === 'study' ? 'Friendly learning space' : activeTab === 'image' ? 'AI image creator' : activeTab === 'video' ? 'AI video studio' : activeTab === 'social' ? 'Social & marketing hub' : 'Business control centre'}</span></div>
+          <label className="language-preference"><span>Language</span><select aria-label="Preferred language" value={preferredLanguage} onChange={event => setPreferredLanguage(event.target.value)}>{APP_LANGUAGE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           {user ? <button className="top-new-chat" onClick={signOut}><LogOut size={15} /><span>Sign out</span></button> : <button className="top-new-chat" onClick={signIn}><LogIn size={15} /><span>Sign in</span></button>}
         </header>
 
