@@ -11,7 +11,7 @@ function json(data: unknown, status = 200) {
 }
 
 const platforms = ["Facebook", "Instagram", "TikTok", "WhatsApp Business", "YouTube", "LinkedIn", "X", "Pinterest"];
-const actions = ["caption", "hashtags", "format", "video-plan", "improve"] as const;
+const actions = ["caption", "hashtags", "format", "video-plan", "image-concept", "improve"] as const;
 type Action = typeof actions[number];
 
 const platformGuidance: Record<string, string> = {
@@ -41,11 +41,21 @@ const instructions: Record<Action, string> = {
     "Apply the selected platform's natural style and length. If the current caption is missing, return a clear error rather than inventing a replacement.",
     "Return only the final post.",
   ].join(" "),
+  "image-concept": [
+    "Prepare an image-generation concept and prompt. DO NOT generate an image in this step.",
+    "Explain exactly what the image should show before any image is created: main subject, setting, composition, visual style, lighting, colour direction and intended marketing message.",
+    "Use a realistic, achievable visual. Do not invent product models, prices, discounts, testimonials, customers, physical stores, logos, offers or claims.",
+    "Do not put words, logos, fake interface text, prices or contact details inside the image. Leave clean space for the user to add correct text later.",
+    "Finish with a clearly labelled IMAGE PROMPT that can be used to create the proposed visual. Keep it specific and faithful to the campaign brief.",
+    "Return a concise concept preview followed by the image prompt. The user must approve or edit it before image generation.",
+  ].join(" "),
   "video-plan": [
     "Create a practical short advert production script and storyboard, not a summary or a video file.",
     "Default to a 20–30 second vertical social video unless the brief specifies otherwise.",
     "Include: objective and audience; duration and format; opening hook; a scene-by-scene table with timestamps, visuals, voiceover/dialogue, on-screen text and transitions; music/sound direction; final call to action; and a simple filming/editing checklist.",
     "Make every scene achievable with a phone and ordinary small-business resources. Use supplied facts only and mark any missing product footage as a suggestion, not as existing footage.",
+    "Never invent social proof, customer testimonials, reviews, popularity, best/biggest/cheapest claims, discounts, exclusive offers, stock, delivery promises, physical premises or availability. Never use vague claims such as 'our customers love us' unless the brief provides verified evidence.",
+    "If the brief is short, create a modest brand-awareness advert using only what is known. Use a neutral CTA such as 'Explore [brand]' rather than inventing a promotion or urgency.",
     "Return a complete structured plan.",
   ].join(" "),
   improve: [
@@ -94,6 +104,10 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     `SELECTED PLATFORM: ${body.platform}`,
     `PLATFORM CREATIVE GUIDANCE: ${platformGuidance[body.platform]}`,
     `CAMPAIGN BRIEF (source facts):\n${body.brief.trim()}`,
+    ...( /\\bdavimart\\b/i.test(body.brief) ? [
+      "VERIFIED DAVIMART BRAND CONTEXT: DAVIMART is a Nigerian online marketplace for products, services and properties. It is being piloted with an Ikorodu/Lagos-first focus. It is an online marketplace, not a physical retail shop. Do not claim that any specific product, seller, property, service, discount, customer review, delivery option or stock is currently available unless the campaign brief explicitly supplies that fact. Do not claim the marketplace is fully launched nationwide.",
+      "For a simple DAVIMART brand-awareness advert, safe message: discover products, services and properties in one online marketplace; invite viewers to explore DAVIMART. Do not add unsupported claims."
+    ] : []),
     caption ? `CURRENT CAPTION TO WORK ON:\n${caption}` : "",
     feedback ? `USER'S REQUIRED CORRECTION:\n${feedback}` : "",
     `TASK: ${action}`,
@@ -107,8 +121,8 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
         { role: "system", content: "Follow the user's selected marketing task exactly. Deliver usable work, not a paraphrase of the request. Preserve factual accuracy. If asked to revise, revise the content itself." },
         { role: "user", content: prompt },
       ],
-      max_tokens: action === "video-plan" ? 2200 : action === "caption" || action === "improve" ? 1200 : 700,
-      temperature: action === "hashtags" ? 0.35 : action === "improve" || action === "format" ? 0.45 : 0.65,
+      max_tokens: action === "video-plan" ? 2200 : action === "image-concept" ? 900 : action === "caption" || action === "improve" ? 1200 : 700,
+      temperature: action === "hashtags" || action === "image-concept" ? 0.3 : action === "improve" || action === "format" ? 0.4 : action === "video-plan" ? 0.35 : 0.55,
     });
     const output = result.response || result.result;
     if (typeof output !== "string" || !output.trim()) {
