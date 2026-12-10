@@ -189,7 +189,9 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     }
     return json({ text: cleaned });
   } catch (error) {
-    console.error("DAVImth social content generation failed", error);
-    return json({ error: "The AI writer could not complete this request. Please try again shortly." }, 503);
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("DAVImth social content generation failed", detail);
+    const safeDetail = detail.replace(/[\\r\\n]+/g, " ").slice(0, 360);
+    return json({ error: safeDetail ? `AI writing failed: ${safeDetail}` : "The AI writing service failed unexpectedly. Please try again." }, 503);
   }
 }
