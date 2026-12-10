@@ -89,6 +89,17 @@ async function readSocialMedia(id: string): Promise<Blob | null> {
   db.close();
   return result;
 }
+async function deleteSocialMedia(id: string) {
+  const db = await openSocialMediaDb();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction('media', 'readwrite');
+    transaction.objectStore('media').delete(id);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error('Could not delete media'));
+    transaction.onabort = () => reject(transaction.error || new Error('Media deletion was cancelled'));
+  });
+  db.close();
+}
 const socialPlatforms = ['Facebook', 'Instagram', 'TikTok', 'WhatsApp Business', 'YouTube', 'LinkedIn', 'X', 'Pinterest'];
 function readSocialDrafts(): SocialDraft[] {
   try {
@@ -867,6 +878,7 @@ function App() {
   const [socialBrief, setSocialBrief] = useState('');
   const [socialAiBusy, setSocialAiBusy] = useState(false);
   const [socialGeneratedPlan, setSocialGeneratedPlan] = useState('');
+  const [editingSocialDraftId, setEditingSocialDraftId] = useState<string | null>(null);
   const [supportBusinessName, setSupportBusinessName] = useState('');
   const [supportDescription, setSupportDescription] = useState('');
   const [supportKnowledge, setSupportKnowledge] = useState('');
@@ -1407,25 +1419,68 @@ function App() {
 
   async function saveSocialDraft(event: FormEvent) {
     event.preventDefault();
-    if (!socialContent.trim() && !socialMediaFile) { setSocialNotice('Add a caption or choose an image/video before saving your post.'); return; }
-    const id = String(Date.now());
+    if (!socialContent.trim() && !socialMediaFile && !editingSocialDraftId) { setSocialNotice('Add a caption or choose an image/video before saving your post.'); return; }
+    const existing = editingSocialDraftId ? socialDrafts.find(item => item.id === editingSocialDraftId) : undefined;
+    const id = editingSocialDraftId || ('post-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
     try {
       if (socialMediaFile) await saveSocialMedia(id, socialMediaFile);
       const draft: SocialDraft = {
         id, platform: socialPlatform, content: socialContent.trim(), mode: socialMode,
-        schedule: socialSchedule, status: socialMode === 'approval' ? 'Awaiting approval' : 'Draft', createdAt: Date.now(),
-        ...(socialMediaFile ? { mediaName: socialMediaFile.name, mediaType: socialMediaFile.type, mediaSize: socialMediaFile.size } : {}),
+        schedule: socialSchedule, status: socialMode === 'approval' ? 'Awaiting approval' : 'Draft',
+        createdAt: existing?.createdAt || Date.now(),
+        ...((socialMediaFile || existing?.mediaName) ? {
+          mediaName: socialMediaFile?.name || existing?.mediaName,
+          mediaType: socialMediaFile?.type || existing?.mediaType,
+          mediaSize: socialMediaFile?.size || existing?.mediaSize,
+        } : {}),
       };
-      setSocialDrafts(current => [draft, ...current].slice(0, 100));
+      setSocialDrafts(current => editingSocialDraftId
+        ? current.map(item => item.id === id ? draft : item)
+        : [draft, ...current].slice(0, 100));
+      setEditingSocialDraftId(null);
       setSocialContent('');
       setSocialSchedule('');
       if (socialMediaPreview) URL.revokeObjectURL(socialMediaPreview);
       setSocialMediaPreview('');
       setSocialMediaFile(null);
-      setSocialNotice(socialMode === 'approval' ? 'Saved with its media. This post is waiting for your approval; it has not been published.' : 'Draft saved with its media. Download the media and publish manually on your selected platform.');
+      setSocialNotice(editingSocialDraftId ? 'Your post changes have been saved on this device.' : socialMode === 'approval' ? 'Saved with its media. This post is waiting for your approval; it has not been published.' : 'Draft saved with its media. Download the media and publish manually on your selected platform.');
     } catch {
       setSocialNotice('The media could not be saved in this browser. Try a smaller file or another browser.');
     }
+  }
+
+  function editSocialDraft(draft: SocialDraft) {
+    if (socialMediaPreview) URL.revokeObjectURL(socialMediaPreview);
+    setEditingSocialDraftId(draft.id);
+    setSocialPlatform(draft.platform);
+    setSocialContent(draft.content);
+    setSocialMode(draft.mode);
+    setSocialSchedule(draft.schedule || '');
+    setSocialMediaFile(null);
+    setSocialMediaPreview('');
+    setSocialNotice('Editing this saved post. Its existing media will be kept unless you choose a replacement.');
+    document.getElementById('social-content')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  async function removeSocialDraft(id: string) {
+    const draft = socialDrafts.find(item => item.id === id);
+    setSocialDrafts(current => current.filter(item => item.id !== id));
+    setSavedSocialMedia(current => {
+      const next = { ...current };
+      if (next[id]) URL.revokeObjectURL(next[id]);
+      delete next[id];
+      return next;
+    });
+    try { await deleteSocialMedia(id); } catch { /* Removing the text draft should still succeed. */ }
+    if (editingSocialDraftId === id) {
+      setEditingSocialDraftId(null);
+      setSocialContent('');
+      setSocialSchedule('');
+      setSocialMediaFile(null);
+      if (socialMediaPreview) URL.revokeObjectURL(socialMediaPreview);
+      setSocialMediaPreview('');
+    }
+    setSocialNotice(draft?.mediaName ? 'Post draft and its saved media were removed from this browser.' : 'Post draft removed from this browser.');
   }
 
   function chooseSocialMedia(file: File | null) {
@@ -1587,8 +1642,8 @@ function App() {
             <p className="social-media-hint">AI results are drafts for you to review. Image generation uses the shared image service allowance. Video script generation creates a production plan, not a video file.</p>
           </div>
           <div className="social-workspace-grid">
-            <div className="business-panel social-composer"><div className="panel-heading"><h2>Create a social post</h2><span>Text, image or video</span></div><form className="record-form" onSubmit={saveSocialDraft}><label htmlFor="social-platform">Social platform</label><select id="social-platform" value={socialPlatform} onChange={event => setSocialPlatform(event.target.value)}>{socialPlatforms.map(platform => <option key={platform} value={platform}>{platform}</option>)}</select><label htmlFor="social-content">Post caption</label><textarea id="social-content" value={socialContent} onChange={event => setSocialContent(event.target.value)} placeholder="Write a caption, announcement or description..." rows={6} maxLength={5000} /><div className="social-character-count">{socialContent.length}/5000 characters</div><label htmlFor="social-media-file">Add image or video (optional)</label><input id="social-media-file" className="social-media-input" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={event => { chooseSocialMedia(event.target.files?.[0] || null); event.target.value = ''; }} /><p className="social-media-hint">Images and videos up to 50 MB. Media is saved on this device in this browser.</p>{socialMediaPreview && <div className="social-media-preview">{socialMediaFile?.type.startsWith('video/') ? <video src={socialMediaPreview} controls playsInline /> : <img src={socialMediaPreview} alt="Selected post preview" />}<div><strong>{socialMediaFile?.name}</strong><button type="button" onClick={() => chooseSocialMedia(null)}>Remove media</button></div></div>}<label htmlFor="social-schedule">Planned date and time (optional)</label><input id="social-schedule" type="datetime-local" value={socialSchedule} onChange={event => setSocialSchedule(event.target.value)} /><button className="primary-action" type="submit"><Plus size={16} /> Save {socialMode === 'approval' ? 'for approval' : 'draft'}</button></form></div>
-            <div className="business-panel social-drafts"><div className="panel-heading"><h2>Your post drafts</h2><span>{socialDrafts.length} saved in this browser</span></div>{socialDrafts.length ? <div className="social-draft-list">{socialDrafts.map(draft => <article className="social-draft" key={draft.id}><div className="social-draft-meta"><strong>{draft.platform}</strong><span className={'social-draft-status ' + (draft.status === 'Approved' ? 'approved' : draft.status === 'Awaiting approval' ? 'waiting' : '')}>{draft.status}</span></div>{draft.content && <p>{draft.content}</p>}{draft.mediaName && savedSocialMedia[draft.id] && <div className="social-saved-media">{draft.mediaType?.startsWith('video/') ? <video src={savedSocialMedia[draft.id]} controls playsInline /> : <img src={savedSocialMedia[draft.id]} alt={draft.mediaName} />}<a href={savedSocialMedia[draft.id]} download={draft.mediaName}><Download size={14} /> Download media</a></div>}{draft.schedule && <small><CalendarDays size={13} /> Planned: {new Date(draft.schedule).toLocaleString()}</small>}<div className="social-draft-actions"><button type="button" onClick={() => void copySocialDraft(draft.content)} disabled={!draft.content}><Copy size={14} /> Copy caption</button>{draft.status === 'Awaiting approval' && <button type="button" onClick={() => approveSocialDraft(draft.id)}><CheckCircle2 size={14} /> Approve</button>}</div></article>)}</div> : <p className="empty-state">Your saved posts will appear here. Create your first post to get started.</p>}</div>
+            <div className="business-panel social-composer"><div className="panel-heading"><h2>Create a social post</h2><span>Text, image or video</span></div><form className="record-form" onSubmit={saveSocialDraft}><label htmlFor="social-platform">Social platform</label><select id="social-platform" value={socialPlatform} onChange={event => setSocialPlatform(event.target.value)}>{socialPlatforms.map(platform => <option key={platform} value={platform}>{platform}</option>)}</select><label htmlFor="social-content">Post caption</label><textarea id="social-content" value={socialContent} onChange={event => setSocialContent(event.target.value)} placeholder="Write a caption, announcement or description..." rows={6} maxLength={5000} /><div className="social-character-count">{socialContent.length}/5000 characters</div><label htmlFor="social-media-file">Add image or video (optional)</label><input id="social-media-file" className="social-media-input" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={event => { chooseSocialMedia(event.target.files?.[0] || null); event.target.value = ''; }} /><p className="social-media-hint">Images and videos up to 50 MB. Media is saved on this device in this browser.</p>{socialMediaPreview && <div className="social-media-preview">{socialMediaFile?.type.startsWith('video/') ? <video src={socialMediaPreview} controls playsInline /> : <img src={socialMediaPreview} alt="Selected post preview" />}<div><strong>{socialMediaFile?.name}</strong><button type="button" onClick={() => chooseSocialMedia(null)}>Remove media</button></div></div>}<label htmlFor="social-schedule">Planned date and time (optional)</label><input id="social-schedule" type="datetime-local" value={socialSchedule} onChange={event => setSocialSchedule(event.target.value)} /><div className="social-form-actions"><button className="primary-action" type="submit"><Plus size={16} /> {editingSocialDraftId ? 'Update post' : 'Save ' + (socialMode === 'approval' ? 'for approval' : 'draft')}</button>{editingSocialDraftId && <button type="button" className="social-cancel-edit" onClick={() => { setEditingSocialDraftId(null); setSocialContent(''); setSocialSchedule(''); setSocialMediaFile(null); if (socialMediaPreview) URL.revokeObjectURL(socialMediaPreview); setSocialMediaPreview(''); setSocialNotice('Post editing cancelled.'); }}>Cancel edit</button>}</div></form></div>
+            <div className="business-panel social-drafts"><div className="panel-heading"><h2>Your post drafts</h2><span>{socialDrafts.length} saved in this browser</span></div>{socialDrafts.length ? <div className="social-draft-list">{socialDrafts.map(draft => <article className="social-draft" key={draft.id}><div className="social-draft-meta"><strong>{draft.platform}</strong><span className={'social-draft-status ' + (draft.status === 'Approved' ? 'approved' : draft.status === 'Awaiting approval' ? 'waiting' : '')}>{draft.status}</span></div>{draft.content && <p>{draft.content}</p>}{draft.mediaName && savedSocialMedia[draft.id] && <div className="social-saved-media">{draft.mediaType?.startsWith('video/') ? <video src={savedSocialMedia[draft.id]} controls playsInline /> : <img src={savedSocialMedia[draft.id]} alt={draft.mediaName} />}<a href={savedSocialMedia[draft.id]} download={draft.mediaName}><Download size={14} /> Download media</a></div>}{draft.schedule && <small><CalendarDays size={13} /> Planned: {new Date(draft.schedule).toLocaleString()}</small>}<div className="social-draft-actions"><button type="button" onClick={() => void copySocialDraft(draft.content)} disabled={!draft.content}><Copy size={14} /> Copy caption</button><button type="button" onClick={() => editSocialDraft(draft)}><FileText size={14} /> Edit</button>{draft.status === 'Awaiting approval' && <button type="button" onClick={() => approveSocialDraft(draft.id)}><CheckCircle2 size={14} /> Approve</button>}<button type="button" className="social-delete-action" onClick={() => void removeSocialDraft(draft.id)}><X size={14} /> Delete</button></div></article>)}</div> : <p className="empty-state">Your saved posts will appear here. Create your first post to get started.</p>}</div>
           </div>
           <div className="business-panel social-calendar"><div className="panel-heading"><h2><CalendarDays size={18} /> Content calendar</h2><span>{socialDrafts.filter(draft => draft.schedule).length} planned posts</span></div>{socialDrafts.some(draft => draft.schedule) ? <div className="social-calendar-list">{socialDrafts.filter(draft => draft.schedule).sort((a, b) => new Date(a.schedule).getTime() - new Date(b.schedule).getTime()).map(draft => <div className="social-calendar-item" key={draft.id}><div><strong>{draft.platform}</strong><span>{draft.content.slice(0, 100) || draft.mediaName || 'Media post'}{draft.content.length > 100 ? '…' : ''}</span></div><small>{new Date(draft.schedule).toLocaleString()}</small><em>{draft.status}</em></div>)}</div> : <p className="empty-state">Choose a planned date and time when creating a post to see it here. Calendar entries are reminders only; they do not publish automatically.</p>}</div>
           {socialNotice && <div className="automation-note social-notice"><Link2 size={17} /><div><strong>Social workspace update</strong><p>{socialNotice}</p></div><button type="button" aria-label="Dismiss notice" onClick={() => setSocialNotice('')}>×</button></div>}
