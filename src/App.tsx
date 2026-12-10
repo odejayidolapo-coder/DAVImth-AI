@@ -1486,7 +1486,7 @@ function App() {
         <button className={`nav-item ${activeTab === 'autonomy' ? 'selected' : ''}`} onClick={() => navigate('autonomy')}><BrainCircuit size={17} /> Autonomous Intelligence</button>
         <button className={`nav-item ${activeTab === 'business' ? 'selected' : ''}`} onClick={() => navigate('business')}><BriefcaseBusiness size={17} /> Business Hub</button>
         <button className={`nav-item ${activeTab === 'support' ? 'selected' : ''}`} onClick={() => navigate('support')}><Bot size={17} /> AI Customer Support</button>
-        <button className={`nav-item ${activeTab === 'social' ? 'selected' : ''}`} onClick={() => navigate('social')}><Share2 size={17} /> Social & Marketing</button>
+        <button className={`nav-item ${activeTab === 'social' ? 'selected' : ''}`} onClick={() => navigate('social')}><Share2 size={17} /> Advert Studio</button>
         <button className={`nav-item ${activeTab === 'image' ? 'selected' : ''}`} onClick={() => navigate('image')}><ImagePlus size={17} /> Image Creator <span className="free-tag">FREE</span></button>
         <button className={`nav-item ${activeTab === 'video' ? 'selected' : ''}`} onClick={() => navigate('video')}><Video size={17} /> Video Studio</button>
         <button className={`nav-item ${activeTab === 'study' ? 'selected' : ''}`} onClick={() => navigate('study')}><GraduationCap size={17} /> AI Study Buddy <span className="free-tag">NEW</span></button>
@@ -1551,8 +1551,22 @@ function App() {
         {activeTab === 'autonomy' && <AutonomyCenter user={user} onSignIn={signIn} />}
 
         {activeTab === 'social' && <section className="studio-page social-page">
-          <div className="studio-heading"><div className="studio-icon"><Share2 size={22} /></div><div><div className="eyebrow">DAVIMTH GROWTH</div><h1>Social & Marketing Hub</h1><p>Plan content for your brand and prepare posts for your social channels.</p></div></div>
-          <div className="social-intro"><div><strong>One workspace for every kind of business</strong><p>Individuals, creators, small businesses and larger teams can prepare content here.</p></div><span className="social-status">Planning workspace</span></div>
+          <div className="studio-heading"><div className="studio-icon"><Share2 size={22} /></div><div><div className="eyebrow">DAVIMTH GROWTH</div><h1>Advert Studio</h1><p>Your AI-powered workspace for creating, planning and managing business adverts.</p></div></div>
+          <div className="advert-hero">
+            <div className="advert-hero-copy">
+              <span className="advert-kicker"><Sparkles size={13} /> YOUR AI MARKETING WORKSPACE</span>
+              <h2>Turn ideas into <span>attention.</span></h2>
+              <p>Create better adverts, organise campaigns and prepare social posts for every business you manage.</p>
+              <div className="advert-hero-points"><span><CheckCircle2 size={14} /> AI-assisted content</span><span><CalendarDays size={14} /> Campaign planning</span><span><Share2 size={14} /> Multi-platform drafts</span></div>
+            </div>
+            <div className="advert-hero-orb"><div><Sparkles size={31} /><strong>AI</strong></div><i /><i /><i /></div>
+          </div>
+          <div className="advert-stats-grid">
+            <article className="advert-stat"><span>Saved drafts</span><strong>{socialDrafts.length}</strong><small>Stored in this browser</small></article>
+            <article className="advert-stat"><span>Planned posts</span><strong>{socialDrafts.filter(draft => draft.schedule).length}</strong><small>Calendar reminders</small></article>
+            <article className="advert-stat"><span>Connected accounts</span><strong>0</strong><small>Connectors not active yet</small></article>
+            <article className="advert-stat"><span>Published posts</span><strong>0</strong><small>Publishing integration pending</small></article>
+          </div>
           <div className="social-platform-grid">
             {socialPlatforms.map(platform => <article className="social-platform" key={platform}><div className="social-platform-icon"><Share2 size={17} /></div><div className="social-platform-copy"><strong>{platform}</strong><span>Official connection setup required</span></div><button type="button" onClick={() => setSocialNotice(`${platform} is not connected yet. A verified developer app, official API permissions and secure OAuth setup are required before account linking or publishing can be enabled.`)}>Setup</button></article>)}
           </div>
@@ -1578,6 +1592,16 @@ function App() {
           </div>
           <div className="business-panel social-calendar"><div className="panel-heading"><h2><CalendarDays size={18} /> Content calendar</h2><span>{socialDrafts.filter(draft => draft.schedule).length} planned posts</span></div>{socialDrafts.some(draft => draft.schedule) ? <div className="social-calendar-list">{socialDrafts.filter(draft => draft.schedule).sort((a, b) => new Date(a.schedule).getTime() - new Date(b.schedule).getTime()).map(draft => <div className="social-calendar-item" key={draft.id}><div><strong>{draft.platform}</strong><span>{draft.content.slice(0, 100) || draft.mediaName || 'Media post'}{draft.content.length > 100 ? '…' : ''}</span></div><small>{new Date(draft.schedule).toLocaleString()}</small><em>{draft.status}</em></div>)}</div> : <p className="empty-state">Choose a planned date and time when creating a post to see it here. Calendar entries are reminders only; they do not publish automatically.</p>}</div>
           {socialNotice && <div className="automation-note social-notice"><Link2 size={17} /><div><strong>Social workspace update</strong><p>{socialNotice}</p></div><button type="button" aria-label="Dismiss notice" onClick={() => setSocialNotice('')}>×</button></div>}
+          <div className="advert-pricing-section">
+            <div className="advert-section-heading"><div><span className="advert-kicker">SIMPLE MONTHLY PLANS</span><h2>Choose how your business grows</h2><p>Start free. Upgrade when you need more capacity.</p></div><span className="advert-trial-note">7-day trial on paid plans</span></div>
+            <div className="advert-pricing-grid">
+              <article className="advert-plan-card"><span className="advert-plan-name">FREE</span><h3>Free</h3><div className="advert-price">₦0 <small>/ forever</small></div><p>For individuals getting started.</p><ul><li>Limited AI advert captions</li><li>Creative previews</li><li>Manual publishing</li></ul><span className="advert-plan-action">Start free</span></article>
+              <article className="advert-plan-card"><span className="advert-plan-name">STARTER</span><h3>Starter</h3><div className="advert-price">₦3,000 <small>/ month</small></div><p>For growing small businesses.</p><ul><li>More advert generations</li><li>AI image creatives</li><li>Post scheduling tools</li><li>Up to 2 social accounts</li></ul><span className="advert-plan-action">7-day free trial</span></article>
+              <article className="advert-plan-card advert-plan-featured"><span className="advert-recommended">RECOMMENDED</span><span className="advert-plan-name">PROFESSIONAL</span><h3>Professional</h3><div className="advert-price">₦7,500 <small>/ month</small></div><p>For active brands and creators.</p><ul><li>Higher AI content limits</li><li>Multiple social accounts</li><li>Supported auto-publishing</li><li>Campaign calendar and analytics</li></ul><span className="advert-plan-action">7-day free trial</span></article>
+              <article className="advert-plan-card"><span className="advert-plan-name">BUSINESS</span><h3>Business</h3><div className="advert-price">₦15,000 <small>/ month</small></div><p>For teams managing multiple brands.</p><ul><li>Multiple business profiles</li><li>Team access</li><li>Campaign management</li><li>Advanced reporting</li></ul><span className="advert-plan-action">7-day free trial</span></article>
+            </div>
+            <p className="advert-pricing-disclaimer">Launch pricing preview. Subscriptions, trial activation and automatic publishing are not enabled yet. Social publishing will only be available through supported official platform integrations after account authorisation.</p>
+          </div>
           <p className="studio-footnote">Connection status: no social accounts are connected yet. You can prepare text, image and video posts here, then download media and publish manually. Live media publishing, inbox management and analytics require official platform integrations, customer authorization and required reviews. Draft captions are stored in this browser; attached media is stored in this browser's local database. Nothing is synced across devices.</p>
         </section>}
 
