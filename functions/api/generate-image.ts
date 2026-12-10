@@ -48,16 +48,11 @@ export async function onRequestPost(context: {
   }
 
   try {
-    const form = new FormData();
-    form.set("prompt", prompt);
-    form.set("width", String(width));
-    form.set("height", String(height));
-    const formResponse = new Response(form);
-    const result = await env.AI.run("@cf/black-forest-labs/flux-2-klein-9b", {
-      multipart: {
-        body: formResponse.body,
-        contentType: formResponse.headers.get("content-type") || "multipart/form-data",
-      },
+    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+      prompt,
+      steps: 4,
+      width,
+      height,
     });
 
     if (typeof result?.image !== "string" || !result.image) {
