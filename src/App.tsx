@@ -1321,7 +1321,12 @@ function App() {
       setMessages(completed);
       saveConversation(completed);
       speakReply(reply);
-    } catch { setErrorMessage('DAVImth could not respond just now. Please try again.'); }
+    } catch (failure) {
+      const detail = failure as Error & { response?: { data?: { error?: string; diagnostics?: Array<{ provider: string; status: string | number; reason?: string }> } } };
+      const diagnostics = detail.response?.data?.diagnostics;
+      const summary = diagnostics?.map(item => item.provider + ": " + item.status + (item.reason ? " — " + item.reason : "")).join(" | ");
+      setErrorMessage((detail.response?.data?.error || "DAVImth could not respond just now. Please try again.") + (summary ? " Details: " + summary : ""));
+    }
     finally { setBusy(false); }
   }
 
