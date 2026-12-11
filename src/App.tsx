@@ -1506,31 +1506,30 @@ function App() {
       const completedReply = output.trim();
       setSocialChatMessages(current => [...current, { role: 'assistant', content: completedReply }].slice(-14));
 
-      // Reduce repetitive copying: extract finished campaign sections into their
-      // matching editor fields while keeping the full response visible in chat.
-      const extractSection = (text: string, heading: string, nextHeadings: string[]) => {
-        const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\      setSocialChatMessages(current => [...current, { role: 'assistant', content: output.trim() }].slice(-14));
-      setSocialNotice('DAVImth replied. Continue the conversation or use a finished caption in your post.');');
-        const start = text.search(new RegExp('(?:^|\\n)\\s*' + escaped + '\\s*[:\\-]?\\s*', 'i'));
-        if (start < 0) return '';
-        const header = text.slice(start).match(new RegExp('^(?:\\s*' + escaped + '\\s*[:\\-]?\\s*)', 'i'));
-        if (!header) return '';
-        const bodyStart = start + header[0].length;
-        let end = text.length;
+      // Reduce repetitive copying: place finished campaign sections in their editors.
+      const extractSection = (heading: string, nextHeadings: string[]) => {
+        const upperReply = completedReply.toUpperCase();
+        const marker = heading.toUpperCase();
+        const markerIndex = upperReply.indexOf(marker);
+        if (markerIndex < 0) return '';
+        let bodyStart = markerIndex + marker.length;
+        while (bodyStart < completedReply.length && /[:\\-\\s]/.test(completedReply[bodyStart])) bodyStart += 1;
+        let endIndex = completedReply.length;
         for (const nextHeading of nextHeadings) {
-          const nextEscaped = nextHeading.replace(/[.*+?^${}()|[\]\\]/g, '\\      setSocialChatMessages(current => [...current, { role: 'assistant', content: output.trim() }].slice(-14));
-      setSocialNotice('DAVImth replied. Continue the conversation or use a finished caption in your post.');');
-          const match = new RegExp('(?:^|\\n)\\s*' + nextEscaped + '\\s*[:\\-]?\\s*', 'i').exec(text.slice(bodyStart));
-          if (match && bodyStart + match.index < end) end = bodyStart + match.index;
+          const nextIndex = upperReply.indexOf(nextHeading.toUpperCase(), bodyStart);
+          if (nextIndex >= 0 && nextIndex < endIndex) endIndex = nextIndex;
         }
-        return text.slice(bodyStart, end).trim();
+        return completedReply.slice(bodyStart, endIndex).trim();
       };
-      const campaignCaption = extractSection(completedReply, 'FACEBOOK CAPTION', ['HASHTAGS', 'IMAGE CONCEPT', 'IMAGE PROMPT']);
-      const imageConcept = extractSection(completedReply, 'IMAGE CONCEPT', ['IMAGE PROMPT']);
+      const campaignCaption = extractSection('FACEBOOK CAPTION', ['HASHTAGS', 'IMAGE CONCEPT', 'IMAGE PROMPT']);
+      const imageConcept = extractSection('IMAGE CONCEPT', ['IMAGE PROMPT']);
       if (campaignCaption) setSocialContent(campaignCaption);
-      if (imageConcept) setSocialImageConcept(completedReply.slice(completedReply.toUpperCase().indexOf('IMAGE CONCEPT')).trim());
+      if (imageConcept) {
+        const conceptIndex = completedReply.toUpperCase().indexOf('IMAGE CONCEPT');
+        setSocialImageConcept(completedReply.slice(conceptIndex).trim());
+      }
       setSocialNotice(campaignCaption
-        ? 'Campaign ready. The caption has been placed in your post editor; the full creative and image direction remain in chat.'
+        ? 'Campaign ready. The caption has been placed in your post editor; the image direction remains ready below.'
         : 'DAVImth replied. Continue the conversation or use the finished content in your post.');
     } catch (err) {
       const failure = err as { response?: { data?: { error?: string } } };
