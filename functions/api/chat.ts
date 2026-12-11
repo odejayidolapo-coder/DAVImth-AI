@@ -15,7 +15,7 @@ async function openAIReply(apiKey: string, messages: Array<{ role: "user" | "ass
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model: "gpt-5.6", messages, max_completion_tokens: 900, store: false }),
+    body: JSON.stringify({ model: "gpt-5.6-sol", messages, max_completion_tokens: 900, store: false }),
   });
   if (!response.ok) throw new Error(`OpenAI request failed (${response.status})`);
   const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
@@ -42,7 +42,7 @@ async function geminiReply(apiKey: string, messages: Array<{ role: "user" | "ass
     }
     return { role: message.role === "assistant" ? "model" : "user", parts };
   });
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent", {
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
