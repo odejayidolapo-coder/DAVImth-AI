@@ -109,7 +109,7 @@ async function finishSocialImage(file: File): Promise<{ file: File; width: numbe
     bitmap = await createImageBitmap(file);
     const { width, height } = bitmap;
     // Keep browser memory use predictable on phones; oversized images remain unchanged.
-    if (!width || !height || width * height > 6000000) {
+    if (!width || !height || width * height > 4000000) {
       return { file, width, height, finished: false };
     }
 
@@ -1584,10 +1584,11 @@ function App() {
         ? await finishSocialImage(generatedFile)
         : { file: generatedFile, width: 0, height: 0, finished: false };
       chooseSocialMedia(studioResult.file);
+      const engineLabel = typeof data.engine === 'string' ? ` Generated with ${data.engine}.` : '';
       setSocialNotice(
         studioResult.finished
-          ? `Image created and Studio Finish applied: subtle edge sharpening and restrained contrast. Original dimensions preserved (${studioResult.width} × ${studioResult.height}). Review it before saving.`
-          : 'Image created and attached. Studio Finish was skipped safely; the original generated image is preserved. Review it before saving.'
+          ? `Image created and Studio Finish applied: subtle edge sharpening and restrained contrast. Original dimensions preserved (${studioResult.width} × ${studioResult.height}).${engineLabel} Review it before saving.`
+          : `Image created and attached. Studio Finish was skipped safely; the original generated image is preserved.${engineLabel} Review it before saving.`
       );
     } catch (err) {
       const failure = err as { response?: { data?: { error?: string } } };
