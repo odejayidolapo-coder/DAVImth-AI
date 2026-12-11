@@ -90,9 +90,9 @@ export async function onRequestPost(context: {
       hostname === "22b2a8ae.davimth-ai.pages.dev";
     const rawDetail = error instanceof Error ? error.message : String(error);
     const safeDetail = rawDetail
-      .replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]")
-      .replace(/(api[_-]?key|token|secret)(\\s*[:=]\\s*)\\S+/gi, "$1$2[redacted]")
-      .replace(/https?:\\/\\/[^\\s]+/gi, "[provider URL]")
+      .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+      .replace(/(api[_-]?key|token|secret)(\s*[:=]\s*)\S+/gi, "$1$2[redacted]")
+      .replace(/https?:\/\/[^\s]+/gi, "[provider URL]")
       .slice(0, 240);
     return json({
       error: isPreviewHost && safeDetail
