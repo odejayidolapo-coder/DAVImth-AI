@@ -11,14 +11,21 @@ type WorkersAI = {
 
 type Env = { AI?: WorkersAI; OPENAI_API_KEY?: string; GEMINI_API_KEY?: string };
 
+async function providerErrorDetail(response: Response): Promise<{ message: string; code?: string }> {
+  try {
+    const payload = await response.clone().json() as { error?: { message?: string; status?: string; code?: string | number } };
+    const message = String(payload.error?.message || payload.error?.status || "Provider rejected the request").replace(/Bearer\s+\S+/gi, "[redacted]").replace(/key=[^&\s]+/gi, "key=[redacted]").replace(/[\r\n]+/g, " ").slice(0, 140);
+    return { message, code: payload.error?.status || (payload.error?.code ? String(payload.error.code) : undefined) };
+  } catch { return { message: "Provider returned a non-JSON error" }; }
+}
 async function openAIReply(apiKey: string, messages: Array<{ role: "user" | "assistant" | "system"; content: string | Array<Record<string, unknown>> }>) {
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model: "gpt-5.6-sol", messages, max_completion_tokens: 900, store: false }),
+    body: JSON.stringify({ model: "gpt-6-luna", messages, max_completion_tokens: 900, store: false }),
     signal: AbortSignal.timeout(18000),
   });
-  if (!response.ok) throw new Error(`OpenAI request failed (${response.status})`);
+  if (!response.ok) { const detail = await providerErrorDetail(response); throw Object.assign(new Error(detail.message), { providerStatus: response.status, providerCode: detail.code }); }
   const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
   const reply = data.choices?.[0]?.message?.content;
   if (typeof reply !== "string" || !reply.trim()) throw new Error("OpenAI returned an empty response");
@@ -53,7 +60,7 @@ async function geminiReply(apiKey: string, messages: Array<{ role: "user" | "ass
       generationConfig: { maxOutputTokens: 900, temperature: 0.55 },
     }),
   });
-  if (!response.ok) throw new Error(`Gemini request failed (${response.status})`);
+  if (!response.ok) { const detail = await providerErrorDetail(response); throw Object.assign(new Error(detail.message), { providerStatus: response.status, providerCode: detail.code }); }
   const data = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
   const reply = data.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("");
   if (typeof reply !== "string" || !reply.trim()) throw new Error("Gemini returned an empty response");
@@ -135,45 +142,29 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     ];
   }
 
-  const failures: string[] = [];
+  const diagnostics: Array<{ provider: string; status: string | number; reason?: string }> = [];
 
-  // Try configured external providers first. Workers AI's free daily quota can be exhausted,
-  // and its request can otherwise leave the chat waiting before fallbacks are attempted.
+  // Try external providers first; continue automatically after any timeout or API error.
   if (env.GEMINI_API_KEY?.trim()) {
-    try {
-      return json({ reply: await geminiReply(env.GEMINI_API_KEY.trim(), messages), provider: "gemini" });
-    } catch (error) {
-      failures.push(error instanceof Error ? error.message : "Gemini failed");
-    }
-  }
+    try { return json({ reply: await geminiReply(env.GEMINI_API_KEY.trim(), messages), provider: "gemini" }); }
+    catch (error) { const failure = error as Error & { providerStatus?: number }; diagnostics.push({ provider: "Gemini", status: failure.providerStatus || "failed", reason: failure.message.slice(0, 140) }); }
+  } else diagnostics.push({ provider: "Gemini", status: "not_configured" });
 
   if (env.OPENAI_API_KEY?.trim()) {
-    try {
-      return json({ reply: await openAIReply(env.OPENAI_API_KEY.trim(), messages), provider: "openai" });
-    } catch (error) {
-      failures.push(error instanceof Error ? error.message : "OpenAI failed");
-    }
-  }
+    try { return json({ reply: await openAIReply(env.OPENAI_API_KEY.trim(), messages), provider: "openai" }); }
+    catch (error) { const failure = error as Error & { providerStatus?: number }; diagnostics.push({ provider: "OpenAI", status: failure.providerStatus || "failed", reason: failure.message.slice(0, 140) }); }
+  } else diagnostics.push({ provider: "OpenAI", status: "not_configured" });
 
   if (env.AI && typeof env.AI.run === "function") {
     try {
-      const model = images.length
-        ? "@cf/meta/llama-3.2-11b-vision-instruct"
-        : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-      const result = await Promise.race([
-        env.AI.run(model, { messages, max_tokens: 900, temperature: 0.55 }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Cloudflare Workers AI timed out")), 12000)),
-      ]);
+      const model = images.length ? "@cf/meta/llama-3.2-11b-vision-instruct" : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+      const result = await Promise.race([env.AI.run(model, { messages, max_tokens: 900, temperature: 0.55 }), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Cloudflare Workers AI timed out")), 10000))]);
       const reply = result.response || result.result;
       if (typeof reply === "string" && reply.trim()) return json({ reply, provider: "cloudflare" });
-      failures.push("Cloudflare Workers AI returned an empty response");
-    } catch (error) {
-      failures.push(error instanceof Error ? error.message : "Cloudflare Workers AI failed");
-    }
-  }
+      diagnostics.push({ provider: "Cloudflare Workers AI", status: "empty_response" });
+    } catch (error) { diagnostics.push({ provider: "Cloudflare Workers AI", status: "failed", reason: (error instanceof Error ? error.message : "Request failed").slice(0, 140) }); }
+  } else diagnostics.push({ provider: "Cloudflare Workers AI", status: "not_configured" });
 
-  console.error("DAVIMTH AI providers unavailable", failures.map(failure => failure.replace(/Bearer\\s+\\S+/gi, "[redacted]").slice(0, 160)));
-  return json({
-    error: "DAVIMTH could not get a response from its available AI providers. Please check the provider API keys, account access, and usage limits, then try again.",
-  }, 503);
+  console.error("DAVIMTH AI providers unavailable", diagnostics);
+  return json({ error: "DAVIMTH could not get a response. Automatic fallback tried the configured AI providers.", diagnostics }, 503);
 }
