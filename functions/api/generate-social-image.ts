@@ -17,6 +17,10 @@ function json(data: unknown, status = 200) {
   });
 }
 
+function hasImage(result: { image?: string } | null | undefined): result is { image: string } {
+  return typeof result?.image === "string" && result.image.trim().length > 0;
+}
+
 export async function onRequestPost(context: { request: Request; env: Env }) {
   const { request, env } = context;
 
@@ -40,23 +44,48 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "The image description is too long. Please shorten the concept and try again." }, 400);
   }
 
+  // DAVIMTH Vision routing: use FLUX.2 Klein 4B as the primary specialist.
+  // Cloudflare requires multipart input for FLUX.2 Klein, even for text-only generation.
   try {
-    // FLUX.1 schnell accepts only prompt and steps. Do not send width,
-    // height, seed, or other unsupported fields.
-    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+    const form = new FormData();
+    form.set("prompt", prompt);
+    form.set("width", "1024");
+    form.set("height", "1024");
+    const serialized = new Response(form);
+    const contentType = serialized.headers.get("content-type");
+    if (!serialized.body || !contentType) throw new Error("Could not prepare FLUX.2 multipart input.");
+
+    const result = await env.AI.run("@cf/black-forest-labs/flux-2-klein-4b", {
+      multipart: {
+        body: serialized.body,
+        contentType,
+      },
+    });
+
+    if (hasImage(result)) {
+      return json({ imageData: result.image, mimeType: "image/jpeg", engine: "FLUX.2 Klein 4B" });
+    }
+    console.warn("DAVIMTH Vision primary model returned no image; trying the fallback model.");
+  } catch (error) {
+    console.warn("DAVIMTH Vision primary model unavailable; trying the fallback model.", error);
+  }
+
+  // Fallback only runs when the primary model fails; it does not create extra
+  // candidates during a normal request or silently multiply generation usage.
+  try {
+    const fallback = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
       prompt,
       steps: 4,
     });
 
-    if (!result || typeof result.image !== "string" || !result.image.trim()) {
-      console.error("DAVImth Advert Studio image model returned no image data.");
-      return json({ error: "The image model returned no usable image. Please try again." }, 502);
+    if (!hasImage(fallback)) {
+      console.error("DAVIMTH Vision fallback model returned no image data.");
+      return json({ error: "The image models returned no usable image. Please try again." }, 502);
     }
 
-    // FLUX.1 schnell returns base64-encoded JPEG image data.
-    return json({ imageData: result.image, mimeType: "image/jpeg" });
+    return json({ imageData: fallback.image, mimeType: "image/jpeg", engine: "FLUX.1 Schnell (fallback)" });
   } catch (error) {
-    console.error("DAVImth Advert Studio image generation failed", error);
+    console.error("DAVIMTH Vision image generation failed on both models.", error);
     return json({ error: "The image service could not complete this request. Please try again shortly." }, 503);
   }
 }
