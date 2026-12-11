@@ -1409,7 +1409,7 @@ function App() {
     } catch { setErrorMessage('A selected file could not be prepared. Please try another file.'); return; }
     if (!content.trim()) content = 'Please describe the attached image(s).';
     const nextMessages: Message[] = [...messages, { role: 'user', content }];
-    const wantsImage = images.length === 0 && selected.length === 0 && /\\b(create|generate|draw|make|render|produce)\\b.{0,90}\\b(image|picture|photo|illustration|artwork|wallpaper|portrait|logo)\\b|\\b(image|picture|photo|illustration|artwork)\\b.{0,60}\\b(of|showing|for)\\b/i.test(typedContent);
+    const wantsImage = images.length === 0 && selected.length === 0 && /\b(create|generate|draw|make|render|produce)\b.{0,90}\b(image|picture|photo|illustration|artwork|wallpaper|portrait|logo)\b|\b(image|picture|photo|illustration|artwork)\b.{0,60}\b(of|showing|for)\b/i.test(typedContent);
     setMessages(nextMessages);
     saveConversation(nextMessages);
     setInput('');
