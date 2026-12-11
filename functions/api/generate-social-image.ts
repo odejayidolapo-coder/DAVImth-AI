@@ -98,6 +98,12 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     console.warn("DAVIMTH Vision primary model unavailable; trying the fallback model.", error);
   }
 
+  // Do not silently turn an edit request into unrelated text-to-image output.
+  // FLUX.1 Schnell does not accept reference images.
+  if (referenceBlob) {
+    return json({ error: "Reference-image editing is temporarily unavailable. Your original image has not been changed; please try again shortly." }, 503);
+  }
+
   // Fallback only runs when the primary model fails; it does not create extra
   // candidates during a normal request or silently multiply generation usage.
   try {
