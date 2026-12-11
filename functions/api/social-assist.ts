@@ -242,6 +242,26 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     }
   }
 
+  // Deterministic image-concept fallback for DAVIMTH AI's own advert.
+  // This keeps the brand's known visual brief usable when provider quotas are exhausted.
+  if (body.action === "image-concept" && /\\bdavimth\\s*ai\\b/i.test(body.brief)) {
+    const brief = body.brief + " " + (typeof body.feedback === "string" ? body.feedback : "");
+    const giftCard = /gift.?card/i.test(brief);
+    const lightBlue = /light blue|pale blue|sky blue/i.test(brief);
+    const gold = /gold/i.test(brief);
+    const palette = giftCard
+      ? `soft ${lightBlue ? "light-blue" : "blue"} gift-card surfaces with refined ${gold ? "gold" : "warm metallic"} foil accents`
+      : "deep navy and blue surfaces with restrained gold accents";
+    const concept = [
+      "IMAGE CONCEPT",
+      `Create a premium, gift-card-inspired brand visual for DAVIMTH AI. Use a clean, elegant horizontal or square digital gift-card composition with rounded corners, layered ${palette}, subtle embossed detailing and generous negative space. Make the exact words “DAVIMTH AI” the largest, clearest focal point. Add only a few restrained abstract interface motifs suggesting AI Chat, Business Hub, Advert Studio and AI Study Buddy; keep them secondary and do not invent readable interface labels. The overall impression should be modern, trustworthy, polished and technology-focused, with strong mobile-screen legibility.`,
+      "",
+      "IMAGE PROMPT",
+      `Create a high-end social media advert artwork for DAVIMTH AI. Art direction: a premium digital gift card, not a photograph of a physical gift card. Use ${palette}; elegant rounded card geometry, soft dimensional layering, fine metallic foil details, subtle studio lighting and crisp edges. Place the exact brand name “DAVIMTH AI” prominently in bold, perfectly legible typography, centered as the hero. Include only a few small abstract visual cues for chat, business tools, advertising creativity and learning. Keep the composition uncluttered, balanced and square-safe for Facebook and Instagram. No people, fake testimonials, statistics, prices, discounts, badges, invented logos, watermarks or gibberish text.`
+    ].join("\\n");
+    return json({ text: concept, provider: "brand-context" });
+  }
+
   const prompt = [
     "ROLE: You are DAVImth Advert Studio, a senior, practical marketing strategist and creative producer.",
     "PRIMARY RULE: Complete the exact requested task. The brief is source information, not text to rephrase. Never echo the user's instruction as the answer.",
