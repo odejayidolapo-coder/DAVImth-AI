@@ -1514,7 +1514,11 @@ function App() {
     setSocialAiBusy(true);
     setSocialNotice('Creating the image from your approved concept...');
     try {
-      const response = await api.post('/api/generate-social-image', { prompt: `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt.slice(0, 1600)}. Do not add new claims, prices, discounts, logos, letters, numbers, readable text, captions or watermarks. Follow the approved concept faithfully. Leave clean space for a separate editable text overlay in ${preferredLanguage}.` });
+      const isDavimthBrand = /davimth\s*ai/i.test([socialBrief, socialContent, socialImageConcept, ...socialChatMessages.map(message => message.content)].join(' '));
+      const imagePrompt = isDavimthBrand
+        ? `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt.slice(0, 1450)}. DAVIMTH AI must be the unmistakable hero brand: show the exact words "DAVIMTH AI" in very large, bold, clean, correctly spelled typography, prominently integrated into the composition. If a computer or monitor is requested, its display must fill almost the entire image frame edge-to-edge and dominate the composition; do not show a small laptop in a room or a distant screen. Keep the interface abstract and avoid fake small interface text. Do not add any other readable words, prices, discounts, unsupported claims, invented logos or watermarks. Follow the approved concept faithfully.`
+        : `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt.slice(0, 1600)}. Do not add new claims, prices, discounts, logos, letters, numbers, readable text, captions or watermarks. Follow the approved concept faithfully. Leave clean space for a separate editable text overlay in ${preferredLanguage}.`;
+      const response = await api.post('/api/generate-social-image', { prompt: imagePrompt });
       const data = response.data;
       if (typeof data?.imageData !== 'string' || !data.imageData) throw new Error('No image returned');
       const binary = atob(data.imageData);
