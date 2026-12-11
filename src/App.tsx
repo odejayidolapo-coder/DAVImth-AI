@@ -954,6 +954,7 @@ function App() {
   const [socialAiBusy, setSocialAiBusy] = useState(false);
   const [socialGeneratedPlan, setSocialGeneratedPlan] = useState('');
   const [socialImageConcept, setSocialImageConcept] = useState('');
+  const [socialReferenceImage, setSocialReferenceImage] = useState<File | null>(null);
   const [socialStudioFinish, setSocialStudioFinish] = useState(true);
   const [editingSocialDraftId, setEditingSocialDraftId] = useState<string | null>(null);
   const [supportBusinessName, setSupportBusinessName] = useState('');
@@ -1571,7 +1572,23 @@ function App() {
       const imagePrompt = isDavimthBrand
         ? `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt.slice(0, 1450)}. DAVIMTH AI must be the unmistakable hero brand: show the exact words "DAVIMTH AI" in very large, bold, clean, correctly spelled typography, prominently integrated into the composition. If a computer or monitor is requested, its display must fill almost the entire image frame edge-to-edge and dominate the composition; do not show a small laptop in a room or a distant screen. Keep the interface abstract and avoid fake small interface text. Do not add any other readable words, prices, discounts, unsupported claims, invented logos or watermarks. Follow the approved concept faithfully.`
         : `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt.slice(0, 1600)}. Do not add new claims, prices, discounts, logos, letters, numbers, readable text, captions or watermarks. Follow the approved concept faithfully. Leave clean space for a separate editable text overlay in ${preferredLanguage}.`;
-      const response = await api.post('/api/generate-social-image', { prompt: imagePrompt });
+      let referencePayload: { referenceImage?: string; referenceMimeType?: string } = {};
+      if (socialReferenceImage) {
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(socialReferenceImage.type) || socialReferenceImage.size > 5 * 1024 * 1024) {
+          throw new Error('Reference image must be PNG, JPEG or WebP and no larger than 5 MB.');
+        }
+        const buffer = await socialReferenceImage.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+        }
+        referencePayload = { referenceImage: btoa(binary), referenceMimeType: socialReferenceImage.type };
+      }
+      const editPrompt = socialReferenceImage
+        ? `Use the supplied reference image as the visual starting point. Follow this instruction while preserving the subject's identity and important details unless the instruction explicitly changes them: ${imagePrompt}`
+        : imagePrompt;
+      const response = await api.post('/api/generate-social-image', { prompt: editPrompt, ...referencePayload });
       const data = response.data;
       if (typeof data?.imageData !== 'string' || !data.imageData) throw new Error('No image returned');
       const binary = atob(data.imageData);
@@ -1835,7 +1852,7 @@ function App() {
               <button type="button" disabled={socialAiBusy || !socialContent.trim()} onClick={() => void generateSocialText('caption')}>Regenerate caption</button>
             </div>
             {socialAiBusy && <p className="social-ai-status">DAVImth is completing your request…</p>}
-            {socialImageConcept && <div className="social-video-plan"><strong>Proposed image concept — review before creation</strong><pre>{socialImageConcept}</pre><label className="social-media-hint" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={socialStudioFinish} onChange={event => setSocialStudioFinish(event.target.checked)} /> Studio Finish: subtle sharpening and contrast (no extra AI generation)</label><div className="social-ai-actions"><button type="button" disabled={socialAiBusy} onClick={() => void approveSocialImageConcept()}><ImagePlus size={15} /> Approve & create image</button><button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}>Revise concept</button></div></div>}
+            {socialImageConcept && <div className="social-video-plan"><strong>Proposed image concept — review before creation</strong><pre>{socialImageConcept}</pre><label htmlFor="davimth-vision-reference">Optional reference image for editing (PNG, JPEG or WebP; max 5 MB)</label><input id="davimth-vision-reference" type="file" accept="image/png,image/jpeg,image/webp" onChange={event => setSocialReferenceImage(event.target.files?.[0] || null)} /><p className="social-media-hint">{socialReferenceImage ? `Reference selected: ${socialReferenceImage.name}` : 'No reference image selected. DAVIMTH Vision will create from text only.'} {socialReferenceImage && <button type="button" onClick={() => setSocialReferenceImage(null)}>Remove reference</button>}</p><label className="social-media-hint" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={socialStudioFinish} onChange={event => setSocialStudioFinish(event.target.checked)} /> Studio Finish: subtle sharpening and contrast (no extra AI generation)</label><div className="social-ai-actions"><button type="button" disabled={socialAiBusy} onClick={() => void approveSocialImageConcept()}><ImagePlus size={15} /> {socialReferenceImage ? 'Edit reference image' : 'Approve & create image'}</button><button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}>Revise concept</button></div></div>}
             {socialGeneratedPlan && <div className="social-video-plan"><strong>Video production plan</strong><pre>{socialGeneratedPlan}</pre><button type="button" onClick={() => { setSocialContent(current => `${current.trim()}${current.trim() ? '\
 \
 ' : ''}${socialGeneratedPlan}`); setSocialNotice('Video script copied into your post caption.'); }}>Add script to caption</button></div>}
