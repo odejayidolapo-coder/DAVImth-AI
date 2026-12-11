@@ -206,6 +206,42 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "Tell DAVImth what to correct or improve." }, 400);
   }
 
+  // Deterministic completion path for DAVIMTH AI's own brand campaigns.
+  // This prevents the model from repeatedly asking for facts already known by the app.
+  if (body.action === "chat" && Array.isArray(body.conversation)) {
+    const history = body.conversation.map((item) => {
+      const entry = item as { role?: unknown; content?: unknown };
+      return typeof entry.content === "string" ? entry.content : "";
+    }).join("\\n");
+    const isDavimthBrand = /\\bdavimth\\s*ai\\b/i.test(history + "\\n" + body.brief);
+    const isBrandCampaign = /brand\\s*\\/\\s*marketplace advert|brand advert|brand campaign|marketplace advert/i.test(body.brief);
+    const wantsCompletion = /do everything|everything you know|don't ask|do not ask|no more questions|just create|create the advert|make the advert|finali[sz]e|complete the campaign/i.test(history);
+    if (isDavimthBrand && isBrandCampaign && wantsCompletion) {
+      const asksGiftCard = /gift.?card/i.test(history);
+      const asksLightBlue = /light blue|pale blue|sky blue/i.test(history);
+      const asksGold = /gold/i.test(history);
+      const palette = asksGiftCard
+        ? `a premium gift-card-inspired composition using ${asksLightBlue ? "light blue" : "soft blue"} and ${asksGold ? "gold" : "warm metallic"} accents`
+        : "a premium dark-navy and blue composition with restrained gold accents";
+      const text = [
+        "FACEBOOK CAPTION",
+        "Meet DAVIMTH AI — one workspace bringing together AI tools for work, creativity and learning. Explore AI Chat, Autonomous Intelligence, Business Hub, AI Customer Support, Advert Studio, Image Creator, Video Studio and AI Study Buddy in one place. Create content, explore ideas and organise your work with a connected set of tools.",
+        "",
+        "Explore DAVIMTH AI: https://davimth-ai.pages.dev",
+        "",
+        "HASHTAGS",
+        "#DAVIMTHAI #AIWorkspace #ArtificialIntelligence #Productivity #AITools #BusinessTools #CreativeTools",
+        "",
+        "IMAGE CONCEPT",
+        `Create a polished, premium brand-awareness visual for DAVIMTH AI. Main subject: the DAVIMTH AI workspace represented as a clear, elegant digital product experience, with a small number of recognisable tool panels for AI Chat, Business Hub, Advert Studio and AI Study Buddy. Use ${palette}. Keep the layout uncluttered, readable and mobile-first, with DAVIMTH AI as the dominant brand name. Do not invent interface text, customer testimonials, statistics, prices, awards or feature claims. Leave generous spacing and strong contrast.`,
+        "",
+        "IMAGE PROMPT",
+        `Design a high-quality social media brand advert for DAVIMTH AI, a multi-tool AI workspace. Show a refined digital workspace composition with a few clean, abstract interface panels representing chat, business organisation, advertising creativity and learning. Feature the exact brand name “DAVIMTH AI” prominently and spell it correctly. Use ${palette}. Sophisticated typography, excellent spacing, balanced composition, crisp details, professional art direction, square-safe layout for Facebook. No fake testimonials, numbers, prices, badges, unreadable interface copy, watermarks or invented logos.`
+      ].join("\\n");
+      return json({ text, provider: "brand-context" });
+    }
+  }
+
   const prompt = [
     "ROLE: You are DAVImth Advert Studio, a senior, practical marketing strategist and creative producer.",
     "PRIMARY RULE: Complete the exact requested task. The brief is source information, not text to rephrase. Never echo the user's instruction as the answer.",
