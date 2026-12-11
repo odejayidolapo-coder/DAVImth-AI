@@ -212,9 +212,9 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     const history = body.conversation.map((item) => {
       const entry = item as { role?: unknown; content?: unknown };
       return typeof entry.content === "string" ? entry.content : "";
-    }).join("\\n");
-    const isDavimthBrand = /\\bdavimth\\s*ai\\b/i.test(history + "\\n" + body.brief);
-    const isBrandCampaign = /brand\\s*\\/\\s*marketplace advert|brand advert|brand campaign|marketplace advert/i.test(body.brief);
+    }).join("\n");
+    const isDavimthBrand = /\bdavimth\s*ai\b/i.test(history + "\n" + body.brief);
+    const isBrandCampaign = /brand\s*\/\s*marketplace advert|brand advert|brand campaign|marketplace advert/i.test(body.brief);
     const wantsCompletion = /do everything|everything you know|don't ask|do not ask|no more questions|just create|create the advert|make the advert|finali[sz]e|complete the campaign/i.test(history);
     if (isDavimthBrand && isBrandCampaign && wantsCompletion) {
       const asksGiftCard = /gift.?card/i.test(history);
@@ -237,7 +237,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
         "",
         "IMAGE PROMPT",
         `Design a high-quality social media brand advert for DAVIMTH AI, a multi-tool AI workspace. Show a refined digital workspace composition with a few clean, abstract interface panels representing chat, business organisation, advertising creativity and learning. Feature the exact brand name “DAVIMTH AI” prominently and spell it correctly. Use ${palette}. Sophisticated typography, excellent spacing, balanced composition, crisp details, professional art direction, square-safe layout for Facebook. No fake testimonials, numbers, prices, badges, unreadable interface copy, watermarks or invented logos.`
-      ].join("\\n");
+      ].join("\n");
       return json({ text, provider: "brand-context" });
     }
   }
