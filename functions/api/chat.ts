@@ -16,6 +16,7 @@ async function openAIReply(apiKey: string, messages: Array<{ role: "user" | "ass
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ model: "gpt-5.6-sol", messages, max_completion_tokens: 900, store: false }),
+    signal: AbortSignal.timeout(18000),
   });
   if (!response.ok) throw new Error(`OpenAI request failed (${response.status})`);
   const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
@@ -45,6 +46,7 @@ async function geminiReply(apiKey: string, messages: Array<{ role: "user" | "ass
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+    signal: AbortSignal.timeout(18000),
     body: JSON.stringify({
       systemInstruction: system ? { parts: [{ text: String(system.content) }] } : undefined,
       contents,
@@ -135,17 +137,13 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
 
   const failures: string[] = [];
 
-  if (env.AI && typeof env.AI.run === "function") {
+  // Try configured external providers first. Workers AI's free daily quota can be exhausted,
+  // and its request can otherwise leave the chat waiting before fallbacks are attempted.
+  if (env.GEMINI_API_KEY?.trim()) {
     try {
-      const model = images.length
-        ? "@cf/meta/llama-3.2-11b-vision-instruct"
-        : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-      const result = await env.AI.run(model, { messages, max_tokens: 900, temperature: 0.55 });
-      const reply = result.response || result.result;
-      if (typeof reply === "string" && reply.trim()) return json({ reply });
-      failures.push("Cloudflare Workers AI returned an empty response");
+      return json({ reply: await geminiReply(env.GEMINI_API_KEY.trim(), messages), provider: "gemini" });
     } catch (error) {
-      failures.push(error instanceof Error ? error.message : "Cloudflare Workers AI failed");
+      failures.push(error instanceof Error ? error.message : "Gemini failed");
     }
   }
 
@@ -157,11 +155,20 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     }
   }
 
-  if (env.GEMINI_API_KEY?.trim()) {
+  if (env.AI && typeof env.AI.run === "function") {
     try {
-      return json({ reply: await geminiReply(env.GEMINI_API_KEY.trim(), messages), provider: "gemini" });
+      const model = images.length
+        ? "@cf/meta/llama-3.2-11b-vision-instruct"
+        : "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+      const result = await Promise.race([
+        env.AI.run(model, { messages, max_tokens: 900, temperature: 0.55 }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Cloudflare Workers AI timed out")), 12000)),
+      ]);
+      const reply = result.response || result.result;
+      if (typeof reply === "string" && reply.trim()) return json({ reply, provider: "cloudflare" });
+      failures.push("Cloudflare Workers AI returned an empty response");
     } catch (error) {
-      failures.push(error instanceof Error ? error.message : "Gemini failed");
+      failures.push(error instanceof Error ? error.message : "Cloudflare Workers AI failed");
     }
   }
 
