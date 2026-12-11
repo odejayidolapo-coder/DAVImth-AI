@@ -34,9 +34,9 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "Image generation is not enabled for this deployment. The Cloudflare Workers AI binding is required." }, 503);
   }
 
-  let body: { prompt?: unknown };
+  let body: { prompt?: unknown; referenceImage?: unknown; referenceMimeType?: unknown };
   try {
-    body = await request.json() as { prompt?: unknown };
+    body = await request.json() as { prompt?: unknown; referenceImage?: unknown; referenceMimeType?: unknown };
   } catch {
     return json({ error: "The image request was not valid JSON." }, 400);
   }
@@ -50,13 +50,35 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ error: "The image description is too long. Please shorten the concept and try again." }, 400);
   }
 
-  // DAVIMTH Vision routing: use FLUX.2 Klein 4B as the primary specialist.
-  // Cloudflare requires multipart input for FLUX.2 Klein, even for text-only generation.
+  // Optional reference-image editing. Accept only bounded, explicitly typed image data.
+  let referenceBlob: Blob | null = null;
+  if (body.referenceImage !== undefined) {
+    if (typeof body.referenceImage !== "string" || body.referenceImage.length > 7_000_000) {
+      return json({ error: "The reference image is too large. Please use an image under 5 MB." }, 413);
+    }
+    const mimeType = typeof body.referenceMimeType === "string" ? body.referenceMimeType : "";
+    if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType)) {
+      return json({ error: "Use a PNG, JPEG or WebP reference image." }, 400);
+    }
+    try {
+      const binary = atob(body.referenceImage.replace(/^data:image\\/(?:png|jpeg|webp);base64,/i, ""));
+      if (binary.length > 5 * 1024 * 1024) return json({ error: "The reference image must be 5 MB or smaller." }, 413);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      referenceBlob = new Blob([bytes], { type: mimeType });
+    } catch {
+      return json({ error: "The reference image could not be read. Please choose it again." }, 400);
+    }
+  }
+
+  // DAVIMTH Vision routing: FLUX.2 Klein 4B supports text generation and image editing.
+  // Cloudflare requires multipart input for FLUX.2 Klein, including text-only generation.
   try {
     const form = new FormData();
     form.set("prompt", prompt);
     form.set("width", "1024");
     form.set("height", "1024");
+    if (referenceBlob) form.set("input_image_0", referenceBlob, "reference-image");
     const serialized = new Response(form);
     const contentType = serialized.headers.get("content-type");
     if (!serialized.body || !contentType) throw new Error("Could not prepare FLUX.2 multipart input.");
