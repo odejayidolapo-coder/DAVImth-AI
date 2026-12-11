@@ -109,7 +109,7 @@ async function finishSocialImage(file: File): Promise<{ file: File; width: numbe
     bitmap = await createImageBitmap(file);
     const { width, height } = bitmap;
     // Keep browser memory use predictable on phones; oversized images remain unchanged.
-    if (!width || !height || width * height > 20000000) {
+    if (!width || !height || width * height > 6000000) {
       return { file, width, height, finished: false };
     }
 
@@ -1578,7 +1578,8 @@ function App() {
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
       const mimeType = typeof data.mimeType === 'string' ? data.mimeType : 'image/jpeg';
-      const generatedFile = new File([bytes], 'davimth-social-creative.png', { type: mimeType });
+      const imageExtension = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+      const generatedFile = new File([bytes], `davimth-social-creative.${imageExtension}`, { type: mimeType });
       const studioResult = socialStudioFinish
         ? await finishSocialImage(generatedFile)
         : { file: generatedFile, width: 0, height: 0, finished: false };
