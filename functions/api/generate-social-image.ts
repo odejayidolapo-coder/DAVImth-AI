@@ -61,7 +61,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
       return json({ error: "Use a PNG, JPEG or WebP reference image." }, 400);
     }
     try {
-      const binary = atob(body.referenceImage.replace(/^data:image\\/(?:png|jpeg|webp);base64,/i, ""));
+      const binary = atob(body.referenceImage;
       if (binary.length > 5 * 1024 * 1024) return json({ error: "The reference image must be 5 MB or smaller." }, 413);
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
