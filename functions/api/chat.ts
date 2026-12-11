@@ -121,6 +121,20 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     return json({ reply });
   } catch (error) {
     console.error("DAVImth Workers AI request failed", error);
-    return json({ error: "DAVImth could not complete that response. Please try again shortly." }, 503);
+    const hostname = new URL(request.url).hostname;
+    const isPreviewHost =
+      hostname.endsWith(".davimth-ai.pages.dev") &&
+      hostname !== "davimth-ai.pages.dev";
+    const rawDetail = error instanceof Error ? error.message : String(error);
+    const safeDetail = rawDetail
+      .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+      .replace(/(api[_-]?key|token|secret)(\s*[:=]\s*)\S+/gi, "$1$2[redacted]")
+      .replace(/https?:\/\/[^\s]+/gi, "[provider URL]")
+      .slice(0, 240);
+    return json({
+      error: isPreviewHost && safeDetail
+        ? "Preview diagnostic: " + safeDetail
+        : "DAVImth could not complete that response. Please try again shortly.",
+    }, 503);
   }
 }
