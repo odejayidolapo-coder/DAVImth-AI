@@ -1578,7 +1578,7 @@ function App() {
           throw new Error('Reference image must be PNG, JPEG or WebP and no larger than 5 MB.');
         }
         const bitmap = await createImageBitmap(socialReferenceImage);
-        const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+        const scale = Math.min(1, 510 / Math.max(bitmap.width, bitmap.height));
         const width = Math.max(1, Math.round(bitmap.width * scale));
         const height = Math.max(1, Math.round(bitmap.height * scale));
         const canvas = document.createElement('canvas');
