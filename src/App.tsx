@@ -1355,17 +1355,17 @@ function App() {
     } catch (err) {
       const failure = err as {
         message?: string;
-        response?: { data?: { error?: string } };
+        response?: { data?: { error?: string; diagnostics?: Array<{ provider: string; status: string; reason?: string }> } };
       };
-      const detail = [
-        failure?.response?.data?.error,
-        failure?.message,
-        String(err),
-      ].filter(Boolean).join(' ').toLowerCase();
+      const data = failure?.response?.data;
+      const detail = [data?.error, failure?.message, String(err)].filter(Boolean).join(' ').toLowerCase();
       if (detail.includes('429') || detail.includes('daily') || detail.includes('usage limit')) {
         setImageError('The free image service has reached its shared daily limit. It should reset at 1:00 a.m. Nigeria time. Please try again after then.');
       } else {
-        setImageError(failure?.response?.data?.error || 'Image creation failed. Please try again in a moment.');
+        const diagnosticSummary = data?.diagnostics?.map(item =>
+          item.provider + ': ' + item.status + (item.reason ? ' — ' + item.reason : '')
+        ).join(' | ');
+        setImageError((data?.error || 'Image creation failed. Please try again in a moment.') + (diagnosticSummary ? ' Details: ' + diagnosticSummary : ''));
       }
     } finally { setImageBusy(false); }
   }
