@@ -86,9 +86,8 @@ export async function onRequestPost(context: {
     console.error("DAVImth image generation failed", error);
     const hostname = new URL(request.url).hostname;
     const isPreviewHost =
-      hostname === "feature-public-knowledge-seo.davimth-ai.pages.dev" ||
-      hostname === "22b2a8ae.davimth-ai.pages.dev" ||
-      hostname === "0f225e9e.davimth-ai.pages.dev";
+      hostname.endsWith(".davimth-ai.pages.dev") &&
+      hostname !== "davimth-ai.pages.dev";
     const rawDetail = error instanceof Error ? error.message : String(error);
     const safeDetail = rawDetail
       .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
