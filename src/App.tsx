@@ -102,6 +102,58 @@ async function deleteSocialMedia(id: string) {
   db.close();
 }
 const socialPlatforms = ['Facebook', 'Instagram', 'TikTok', 'WhatsApp Business', 'YouTube', 'LinkedIn', 'X', 'Pinterest'];
+
+async function finishSocialImage(file: File): Promise<{ file: File; width: number; height: number; finished: boolean }> {
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    const { width, height } = bitmap;
+    // Keep browser memory use predictable on phones; oversized images remain unchanged.
+    if (!width || !height || width * height > 20000000) {
+      return { file, width, height, finished: false };
+    }
+
+    const canvas = document.createElement('canvas');
+    const softened = document.createElement('canvas');
+    canvas.width = softened.width = width;
+    canvas.height = softened.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    const softenedContext = softened.getContext('2d', { willReadFrequently: true });
+    if (!context || !softenedContext) return { file, width, height, finished: false };
+
+    context.drawImage(bitmap, 0, 0);
+    // A very small blur is used only as the reference for restrained unsharp masking.
+    softenedContext.filter = 'blur(1.1px)';
+    softenedContext.drawImage(bitmap, 0, 0);
+    softenedContext.filter = 'none';
+
+    const source = context.getImageData(0, 0, width, height);
+    const blur = softenedContext.getImageData(0, 0, width, height);
+    const pixels = source.data;
+    const softPixels = blur.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      for (let channel = 0; channel < 3; channel += 1) {
+        const sharpened = pixels[i + channel] + (pixels[i + channel] - softPixels[i + channel]) * 0.22;
+        pixels[i + channel] = Math.max(0, Math.min(255, 128 + (sharpened - 128) * 1.018));
+      }
+    }
+    context.putImageData(source, 0, 0);
+
+    const output = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
+    if (!output) return { file, width, height, finished: false };
+    const finishedFile = new File(
+      [output],
+      file.name.replace(/\.[^.]+$/, '') + '-studio.jpg',
+      { type: 'image/jpeg', lastModified: Date.now() }
+    );
+    return { file: finishedFile, width, height, finished: true };
+  } catch (error) {
+    console.warn('DAVImth Studio Finish skipped; keeping the original generated image.', error);
+    return { file, width: bitmap?.width || 0, height: bitmap?.height || 0, finished: false };
+  } finally {
+    bitmap?.close();
+  }
+}
 function readSocialDrafts(): SocialDraft[] {
   try {
     const saved = JSON.parse(localStorage.getItem(SOCIAL_DRAFTS_KEY) || '[]');
@@ -902,6 +954,7 @@ function App() {
   const [socialAiBusy, setSocialAiBusy] = useState(false);
   const [socialGeneratedPlan, setSocialGeneratedPlan] = useState('');
   const [socialImageConcept, setSocialImageConcept] = useState('');
+  const [socialStudioFinish, setSocialStudioFinish] = useState(true);
   const [editingSocialDraftId, setEditingSocialDraftId] = useState<string | null>(null);
   const [supportBusinessName, setSupportBusinessName] = useState('');
   const [supportDescription, setSupportDescription] = useState('');
@@ -1524,9 +1577,17 @@ function App() {
       const binary = atob(data.imageData);
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-      const mimeType = typeof data.mimeType === 'string' ? data.mimeType : 'image/png';
-      chooseSocialMedia(new File([bytes], 'davimth-social-creative.png', { type: mimeType }));
-      setSocialNotice('Your approved image has been created and attached. Review it before saving.');
+      const mimeType = typeof data.mimeType === 'string' ? data.mimeType : 'image/jpeg';
+      const generatedFile = new File([bytes], 'davimth-social-creative.png', { type: mimeType });
+      const studioResult = socialStudioFinish
+        ? await finishSocialImage(generatedFile)
+        : { file: generatedFile, width: 0, height: 0, finished: false };
+      chooseSocialMedia(studioResult.file);
+      setSocialNotice(
+        studioResult.finished
+          ? `Image created and Studio Finish applied: subtle edge sharpening and restrained contrast. Original dimensions preserved (${studioResult.width} × ${studioResult.height}). Review it before saving.`
+          : 'Image created and attached. Studio Finish was skipped safely; the original generated image is preserved. Review it before saving.'
+      );
     } catch (err) {
       const failure = err as { response?: { data?: { error?: string } } };
       setSocialNotice(failure.response?.data?.error || 'Image creation is temporarily unavailable. Please try again later.');
@@ -1772,7 +1833,7 @@ function App() {
               <button type="button" disabled={socialAiBusy || !socialContent.trim()} onClick={() => void generateSocialText('caption')}>Regenerate caption</button>
             </div>
             {socialAiBusy && <p className="social-ai-status">DAVImth is completing your request…</p>}
-            {socialImageConcept && <div className="social-video-plan"><strong>Proposed image concept — review before creation</strong><pre>{socialImageConcept}</pre><div className="social-ai-actions"><button type="button" disabled={socialAiBusy} onClick={() => void approveSocialImageConcept()}><ImagePlus size={15} /> Approve & create image</button><button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}>Revise concept</button></div></div>}
+            {socialImageConcept && <div className="social-video-plan"><strong>Proposed image concept — review before creation</strong><pre>{socialImageConcept}</pre><label className="social-media-hint" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" checked={socialStudioFinish} onChange={event => setSocialStudioFinish(event.target.checked)} /> Studio Finish: subtle sharpening and contrast (no extra AI generation)</label><div className="social-ai-actions"><button type="button" disabled={socialAiBusy} onClick={() => void approveSocialImageConcept()}><ImagePlus size={15} /> Approve & create image</button><button type="button" disabled={socialAiBusy} onClick={() => void generateSocialImage()}>Revise concept</button></div></div>}
             {socialGeneratedPlan && <div className="social-video-plan"><strong>Video production plan</strong><pre>{socialGeneratedPlan}</pre><button type="button" onClick={() => { setSocialContent(current => `${current.trim()}${current.trim() ? '\
 \
 ' : ''}${socialGeneratedPlan}`); setSocialNotice('Video script copied into your post caption.'); }}>Add script to caption</button></div>}
