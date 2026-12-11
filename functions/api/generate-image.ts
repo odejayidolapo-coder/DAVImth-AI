@@ -53,7 +53,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
   const prompt = body.prompt.trim();
   const attempts = [
     { model: "@cf/black-forest-labs/flux-1-schnell", label: "FLUX.1 Schnell", input: { prompt, steps: 4 } },
-    { model: "@cf/bytedance/stable-diffusion-xl-lightning", label: "SDXL Lightning", input: { prompt, num_steps: 4 } },
+    { model: "@cf/black-forest-labs/flux-2-klein-4b", label: "FLUX.2 Klein 4B", input: { prompt } },
   ];
   const diagnostics: Array<{ provider: string; status: string; reason?: string }> = [];
 
