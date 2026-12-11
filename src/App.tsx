@@ -1503,8 +1503,35 @@ function App() {
       });
       const output = response.data?.text;
       if (typeof output !== 'string' || !output.trim()) throw new Error('No reply returned');
-      setSocialChatMessages(current => [...current, { role: 'assistant', content: output.trim() }].slice(-14));
-      setSocialNotice('DAVImth replied. Continue the conversation or use a finished caption in your post.');
+      const completedReply = output.trim();
+      setSocialChatMessages(current => [...current, { role: 'assistant', content: completedReply }].slice(-14));
+
+      // Reduce repetitive copying: extract finished campaign sections into their
+      // matching editor fields while keeping the full response visible in chat.
+      const extractSection = (text: string, heading: string, nextHeadings: string[]) => {
+        const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\      setSocialChatMessages(current => [...current, { role: 'assistant', content: output.trim() }].slice(-14));
+      setSocialNotice('DAVImth replied. Continue the conversation or use a finished caption in your post.');');
+        const start = text.search(new RegExp('(?:^|\\n)\\s*' + escaped + '\\s*[:\\-]?\\s*', 'i'));
+        if (start < 0) return '';
+        const header = text.slice(start).match(new RegExp('^(?:\\s*' + escaped + '\\s*[:\\-]?\\s*)', 'i'));
+        if (!header) return '';
+        const bodyStart = start + header[0].length;
+        let end = text.length;
+        for (const nextHeading of nextHeadings) {
+          const nextEscaped = nextHeading.replace(/[.*+?^${}()|[\]\\]/g, '\\      setSocialChatMessages(current => [...current, { role: 'assistant', content: output.trim() }].slice(-14));
+      setSocialNotice('DAVImth replied. Continue the conversation or use a finished caption in your post.');');
+          const match = new RegExp('(?:^|\\n)\\s*' + nextEscaped + '\\s*[:\\-]?\\s*', 'i').exec(text.slice(bodyStart));
+          if (match && bodyStart + match.index < end) end = bodyStart + match.index;
+        }
+        return text.slice(bodyStart, end).trim();
+      };
+      const campaignCaption = extractSection(completedReply, 'FACEBOOK CAPTION', ['HASHTAGS', 'IMAGE CONCEPT', 'IMAGE PROMPT']);
+      const imageConcept = extractSection(completedReply, 'IMAGE CONCEPT', ['IMAGE PROMPT']);
+      if (campaignCaption) setSocialContent(campaignCaption);
+      if (imageConcept) setSocialImageConcept(completedReply.slice(completedReply.toUpperCase().indexOf('IMAGE CONCEPT')).trim());
+      setSocialNotice(campaignCaption
+        ? 'Campaign ready. The caption has been placed in your post editor; the full creative and image direction remain in chat.'
+        : 'DAVImth replied. Continue the conversation or use the finished content in your post.');
     } catch (err) {
       const failure = err as { response?: { data?: { error?: string } } };
       setSocialChatMessages(current => [...current, { role: 'assistant', content: failure.response?.data?.error || 'I could not complete that request. Please try again.' }].slice(-14));
