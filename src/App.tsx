@@ -1514,7 +1514,7 @@ function App() {
     setSocialAiBusy(true);
     setSocialNotice('Creating the image from your approved concept...');
     try {
-      const response = await api.post('/api/generate-image', { prompt: `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt}. Do not add new claims, prices, discounts, logos, letters, numbers, readable text, captions or watermarks. Follow the approved concept faithfully. Leave clean space for a separate editable text overlay in ${preferredLanguage}.` });
+      const response = await api.post('/api/generate-social-image', { prompt: `Create this approved social media visual for ${socialPlatform}: ${approvedPrompt.slice(0, 1600)}. Do not add new claims, prices, discounts, logos, letters, numbers, readable text, captions or watermarks. Follow the approved concept faithfully. Leave clean space for a separate editable text overlay in ${preferredLanguage}.` });
       const data = response.data;
       if (typeof data?.imageData !== 'string' || !data.imageData) throw new Error('No image returned');
       const binary = atob(data.imageData);
