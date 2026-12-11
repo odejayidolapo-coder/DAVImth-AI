@@ -1577,7 +1577,19 @@ function App() {
         if (!['image/png', 'image/jpeg', 'image/webp'].includes(socialReferenceImage.type) || socialReferenceImage.size > 5 * 1024 * 1024) {
           throw new Error('Reference image must be PNG, JPEG or WebP and no larger than 5 MB.');
         }
-        const buffer = await socialReferenceImage.arrayBuffer();
+        const bitmap = await createImageBitmap(socialReferenceImage);
+        const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+        const width = Math.max(1, Math.round(bitmap.width * scale));
+        const height = Math.max(1, Math.round(bitmap.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        if (!context) { bitmap.close(); throw new Error('This browser could not prepare the reference image.'); }
+        context.drawImage(bitmap, 0, 0, width, height);
+        bitmap.close();
+        const resized = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not resize reference image.')), socialReferenceImage.type, 0.9));
+        const buffer = await resized.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         let binary = '';
         for (let offset = 0; offset < bytes.length; offset += 0x8000) {
