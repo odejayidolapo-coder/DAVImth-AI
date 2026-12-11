@@ -21,6 +21,12 @@ function hasImage(result: { image?: string } | null | undefined): result is { im
   return typeof result?.image === "string" && result.image.trim().length > 0;
 }
 
+function detectImageMimeType(base64: string): string {
+  if (base64.startsWith("iVBORw0KGgo")) return "image/png";
+  if (base64.startsWith("UklGR")) return "image/webp";
+  return "image/jpeg";
+}
+
 export async function onRequestPost(context: { request: Request; env: Env }) {
   const { request, env } = context;
 
@@ -63,7 +69,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     });
 
     if (hasImage(result)) {
-      return json({ imageData: result.image, mimeType: "image/jpeg", engine: "FLUX.2 Klein 4B" });
+      return json({ imageData: result.image, mimeType: detectImageMimeType(result.image), engine: "FLUX.2 Klein 4B" });
     }
     console.warn("DAVIMTH Vision primary model returned no image; trying the fallback model.");
   } catch (error) {
@@ -83,7 +89,7 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
       return json({ error: "The image models returned no usable image. Please try again." }, 502);
     }
 
-    return json({ imageData: fallback.image, mimeType: "image/jpeg", engine: "FLUX.1 Schnell (fallback)" });
+    return json({ imageData: fallback.image, mimeType: detectImageMimeType(fallback.image), engine: "FLUX.1 Schnell (fallback)" });
   } catch (error) {
     console.error("DAVIMTH Vision image generation failed on both models.", error);
     return json({ error: "The image service could not complete this request. Please try again shortly." }, 503);
