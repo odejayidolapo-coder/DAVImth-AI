@@ -84,8 +84,20 @@ export async function onRequestPost(context: {
     });
   } catch (error) {
     console.error("DAVImth image generation failed", error);
+    const hostname = new URL(request.url).hostname;
+    const isPreviewHost =
+      hostname === "feature-public-knowledge-seo.davimth-ai.pages.dev" ||
+      hostname === "22b2a8ae.davimth-ai.pages.dev";
+    const rawDetail = error instanceof Error ? error.message : String(error);
+    const safeDetail = rawDetail
+      .replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]")
+      .replace(/(api[_-]?key|token|secret)(\\s*[:=]\\s*)\\S+/gi, "$1$2[redacted]")
+      .replace(/https?:\\/\\/[^\\s]+/gi, "[provider URL]")
+      .slice(0, 240);
     return json({
-      error: "The image service could not complete this request. Please try again shortly.",
+      error: isPreviewHost && safeDetail
+        ? "Preview diagnostic: " + safeDetail
+        : "The image service could not complete this request. Please try again shortly.",
     }, 503);
   }
 }
