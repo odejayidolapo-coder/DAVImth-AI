@@ -15,7 +15,7 @@ import {
   Copy, CheckCircle2, Link2, GraduationCap, BookOpen, Headphones, Upload, LockKeyhole,
 } from 'lucide-react';
 
-type Message = { role: 'user' | 'assistant'; content: string };
+type Message = { role: 'user' | 'assistant'; content: string; imageData?: string };
 type StudySession = { id: string; subject: string; level: string; topic: string; messages: Message[]; completed: boolean; quizAttempts: number; bestQuizPercent: number; createdAt: string; updatedAt: string };
 
 const STUDY_LOCAL_KEY_PREFIX = 'davimth-study-sessions-v1:';
@@ -1036,7 +1036,8 @@ function App() {
     if (!activeConversationId) setActiveConversationId(id);
     const firstUserText = nextMessages.find(message => message.role === 'user')?.content || 'New conversation';
     const title = firstUserText.length > 42 ? firstUserText.slice(0, 42) + '…' : firstUserText;
-    const updated: Conversation = { id, title, messages: nextMessages, updatedAt: Date.now() };
+    const safeMessages = nextMessages.map(({ imageData: _imageData, ...message }) => message);
+    const updated: Conversation = { id, title, messages: safeMessages, updatedAt: Date.now() };
     setConversations(current => [updated, ...current.filter(item => item.id !== id)].slice(0, 60));
   }
 
@@ -1408,6 +1409,7 @@ function App() {
     } catch { setErrorMessage('A selected file could not be prepared. Please try another file.'); return; }
     if (!content.trim()) content = 'Please describe the attached image(s).';
     const nextMessages: Message[] = [...messages, { role: 'user', content }];
+    const wantsImage = images.length === 0 && selected.length === 0 && /\\b(create|generate|draw|make|render|produce)\\b.{0,90}\\b(image|picture|photo|illustration|artwork|wallpaper|portrait|logo)\\b|\\b(image|picture|photo|illustration|artwork)\\b.{0,60}\\b(of|showing|for)\\b/i.test(typedContent);
     setMessages(nextMessages);
     saveConversation(nextMessages);
     setInput('');
@@ -1415,7 +1417,27 @@ function App() {
     setErrorMessage('');
     setBusy(true);
     try {
-      const response = await api.post('/api/chat', { messages: nextMessages.slice(-12), images, language: preferredLanguage });
+      if (wantsImage) {
+        const latestUsage = readImageUsage(imageUsageKey);
+        setImageUsage(latestUsage);
+        if (latestUsage.count >= imageDailyLimit) {
+          setErrorMessage('Your free image allowance has been used for today. It refreshes tomorrow. You can still use normal text chat.');
+          return;
+        }
+        const imageResponse = await api.post('/api/generate-image', { prompt: typedContent });
+        const imageResult = imageResponse.data;
+        if (typeof imageResult?.imageData !== 'string' || !imageResult.imageData) throw new Error('The image service returned no image.');
+        const mimeType = typeof imageResult.mimeType === 'string' ? imageResult.mimeType : 'image/png';
+        const imageData = `data:${mimeType};base64,${imageResult.imageData}`;
+        const completed: Message[] = [...nextMessages, { role: 'assistant', content: 'Here is the image you requested.', imageData }];
+        setMessages(completed);
+        saveConversation(completed);
+        const nextUsage = { date: todayKey(), count: latestUsage.count + 1 };
+        localStorage.setItem(imageUsageKey, JSON.stringify(nextUsage));
+        setImageUsage(nextUsage);
+        return;
+      }
+      const response = await api.post('/api/chat', { messages: nextMessages.slice(-12).map(({ role, content }) => ({ role, content })), images, language: preferredLanguage });
       const reply = response.data?.reply;
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('Empty response');
       const completed = [...nextMessages, { role: 'assistant' as const, content: reply }];
@@ -1819,7 +1841,7 @@ function App() {
               <p className="welcome-copy">Hello, I'm DAVImth. Ask me anything, explore an idea, or let's solve something together.</p>
               <div className="suggestion-grid">{starterPrompts.map((prompt, index) => <button className="suggestion-card" key={prompt} onClick={() => sendMessage(undefined, prompt)}><span className="suggestion-icon">{index === 0 ? <BrainCircuit size={17} /> : index === 1 ? <Sparkles size={17} /> : <Bot size={17} />}</span><span>{prompt}</span><ArrowUp className="suggestion-arrow" size={15} /></button>)}</div>
             </div> : <div className="message-list">
-              {messages.map((message, index) => <article className={`message-row ${message.role}`} key={index}><div className={`avatar ${message.role}`}>{message.role === 'assistant' ? <BrainCircuit size={18} /> : 'Y'}</div><div className="message-body"><div className="message-author">{message.role === 'assistant' ? 'DAVImth' : 'You'}</div><div className="message-content">{message.content}</div>{message.role === 'assistant' && <button type="button" onClick={() => { const content = message.content; const headings = ['HASHTAGS', 'IMAGE CONCEPT', 'IMAGE PROMPT']; let end = content.length; for (const heading of headings) { const position = content.indexOf('\n' + heading); if (position >= 0 && position < end) end = position; } let captionOnly = content.slice(0, end).trim(); const heading = 'FACEBOOK CAPTION'; if (captionOnly.toUpperCase().startsWith(heading)) { captionOnly = captionOnly.slice(heading.length).trim(); while (captionOnly.startsWith('*') || captionOnly.startsWith(':') || captionOnly.startsWith('-') || captionOnly.startsWith('—')) captionOnly = captionOnly.slice(1).trim(); } if (!captionOnly || captionOnly.startsWith('The AI writer could not complete') || captionOnly.startsWith('AI writing failed:')) { setSocialNotice('There is no finished caption in this reply to copy. Generate a caption first.'); return; } setSocialContent(captionOnly); setSocialNotice('Caption copied only. Hashtags and image directions were left out. Review it before saving.'); }}>Use reply as caption</button>}</div></article>)}
+              {messages.map((message, index) => <article className={`message-row ${message.role}`} key={index}><div className={`avatar ${message.role}`}>{message.role === 'assistant' ? <BrainCircuit size={18} /> : 'Y'}</div><div className="message-body"><div className="message-author">{message.role === 'assistant' ? 'DAVImth' : 'You'}</div><div className="message-content">{message.content}</div>{message.imageData && <div className="chat-generated-image"><img src={message.imageData} alt="Image generated by DAVIMTH AI" style={{ display: 'block', width: '100%', maxWidth: '560px', height: 'auto', borderRadius: '14px', marginTop: '12px' }} /><a href={message.imageData} download="davimth-ai-image.png" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '10px' }}><Download size={15} /> Download image</a></div>}{message.role === 'assistant' && <button type="button" onClick={() => { const content = message.content; const headings = ['HASHTAGS', 'IMAGE CONCEPT', 'IMAGE PROMPT']; let end = content.length; for (const heading of headings) { const position = content.indexOf('\n' + heading); if (position >= 0 && position < end) end = position; } let captionOnly = content.slice(0, end).trim(); const heading = 'FACEBOOK CAPTION'; if (captionOnly.toUpperCase().startsWith(heading)) { captionOnly = captionOnly.slice(heading.length).trim(); while (captionOnly.startsWith('*') || captionOnly.startsWith(':') || captionOnly.startsWith('-') || captionOnly.startsWith('—')) captionOnly = captionOnly.slice(1).trim(); } if (!captionOnly || captionOnly.startsWith('The AI writer could not complete') || captionOnly.startsWith('AI writing failed:')) { setSocialNotice('There is no finished caption in this reply to copy. Generate a caption first.'); return; } setSocialContent(captionOnly); setSocialNotice('Caption copied only. Hashtags and image directions were left out. Review it before saving.'); }}>Use reply as caption</button>}</div></article>)}
               {busy && <div className="message-row assistant"><div className="avatar assistant"><BrainCircuit size={18} /></div><div className="message-body"><div className="message-author">DAVImth</div><div className="typing"><i /><i /><i /></div></div></div>}
               <div className="end-anchor" />
             </div>}
