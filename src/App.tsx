@@ -1422,7 +1422,17 @@ function App() {
       setMessages(completed);
       saveConversation(completed);
       speakReply(reply);
-    } catch { setErrorMessage('DAVImth could not respond just now. Please try again.'); }
+    } catch (err) {
+      const failure = err as {
+        message?: string;
+        response?: { status?: number; data?: { error?: string } };
+      };
+      const detail = failure.response?.data?.error;
+      setErrorMessage(detail || (failure.response?.status === 429
+        ? 'DAVImth is temporarily at its AI usage limit. Please try again later.'
+        : failure.message || 'DAVImth could not respond just now. Please try again.'));
+      console.error('DAVImth chat request failed', err);
+    }
     finally { setBusy(false); }
   }
 
