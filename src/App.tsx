@@ -1575,7 +1575,7 @@ function App() {
     setSocialAiBusy(true);
     setSocialNotice('DAVImth is preparing an image concept for your approval...');
     try {
-      const response = await api.post('/api/social-assist', { action: 'image-concept', platform: socialPlatform, brief, caption: socialContent, concept: socialImageConcept, language: socialLanguage === 'Auto-detect' ? preferredLanguage : socialLanguage });
+      const response = await api.post('/api/social-assist', { action: 'image-concept', platform: socialPlatform, brief, caption: socialContent, concept: socialImageConcept, conversation: socialChatMessages.slice(-12), language: socialLanguage === 'Auto-detect' ? preferredLanguage : socialLanguage });
       const concept = response.data?.text;
       if (typeof concept !== 'string' || !concept.trim()) throw new Error('No image concept returned');
       setSocialImageConcept(concept.trim());
